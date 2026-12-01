@@ -174,6 +174,10 @@ Each widget comes from the model field's `formHint()`: a `TextField` becomes a t
 field validators, `unique` and your model's own `clean()` show their errors next to the right
 field. Add form-wide checks by overriding `cleanForm(c, form)`.
 
+A select with more than 10 options gets a search box, so a foreign key to a few hundred rows stays
+usable without any configuration (add `data-no-search` to a select to keep the browser's own). Every
+option is still in the page; for large tables use `autocompleteFields`, which searches on the server.
+
 The form has the usual buttons: **Save**, **Save and add another** and **Save and continue
 editing**, plus **Save as new** with `saveAs = true`.
 
@@ -359,6 +363,10 @@ path('editors/', editorSite.urls),   // reverse('editors:index')
 Override `hasPermission(c)` on an `AdminSite` subclass to change who may enter at all. Custom
 admin pages (via `getUrls()` and `adminSite.adminView()`) are covered in the
 [Admin reference](/docs/topics/admin-reference/#custom-admin-views).
+
+To change the admin's look rather than its branding, give a site a theme
+(`new AdminSite({ theme })`), or install one for every site with `setAdminTheme()`: see
+[Themes](/docs/topics/admin-reference/#themes).
 
 ## Assets and security
 
