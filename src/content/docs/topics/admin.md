@@ -152,6 +152,27 @@ Columns that map to a database field are sortable, and so are method columns wit
 `display({ ordering })`. Sorting uses Django's `?o=` parameter, with multi-column sort priority.
 Values are escaped; return JSX (or `html` from `hono/html`) to render markup.
 
+### Range and multiple-choice filters
+
+Four more filters can be named in `listFilter`, beside the field's name:
+
+```ts title="src/blog/admin.ts"
+import { DateRangeFilter, MultipleChoicesFilter, MultipleRelatedFilter, NumericRangeFilter } from '@ghuri/admin'
+
+export class PostAdmin extends ModelAdmin<Post> {
+  listFilter = [
+    ['createdAt', DateRangeFilter],     // the date presets plus a custom From / To range (both ends included)
+    ['views', NumericRangeFilter],      // "At least" / "At most"
+    ['status', MultipleChoicesFilter],  // several choices at once
+    ['tags', MultipleRelatedFilter],    // several related objects at once (FK, M2M or reverse)
+  ]
+}
+```
+
+The filters keep their values through paging and sorting. A value that cannot be read (a date that
+is not a date, a number that is not a number, an unknown choice) is ignored and the page says so,
+as Django does for a bad lookup. Django itself has none of these four; they are additions.
+
 ## Change form options
 
 These options control the add and change forms.
@@ -200,6 +221,23 @@ There are no "+" related-object popups next to foreign-key and many-to-many widg
 related object, open its own add form (in another tab), then come back and pick it. `rawIdFields`
 shows a lookup link to the related change list rather than a popup window.
 :::
+
+### Adding and changing related objects
+
+A foreign-key or many-to-many field whose model is registered on the same admin site gets Django's
+related-object links beside it: add, change, delete and view. Each link shows only when the user
+has that permission on the related model; change, delete and view need a selected value, and a
+`CASCADE` foreign key gets no delete link.
+
+With JavaScript the link opens the related form in a popup window, and the new, renamed or deleted
+object shows up in the field straight away. Without it the links are ordinary links. Turn one off
+for a field type, or for one field:
+
+```ts
+class PostAdmin extends ModelAdmin<Post> {
+  formfieldOverrides = { ForeignKey: { canAddRelated: false } } // also canChangeRelated, canDeleteRelated, canViewRelated
+}
+```
 
 ## Inlines
 
@@ -258,6 +296,43 @@ example a CSV download or an intermediate confirmation page. `description` is th
 actions menu; `permissions` limits who is offered the action. Actions can also be `ModelAdmin`
 methods (decorated with `@action`), and "Select all N" across pages is supported. The details
 are in the [Admin reference](/docs/topics/admin-reference/#actions).
+
+### Actions on one object
+
+Bulk actions work on the selected rows. Three more lists offer an action for a single object. Their
+names follow django-unfold, since Django has no equivalent:
+
+```ts title="src/blog/admin.ts"
+import { action, ModelAdmin } from '@ghuri/admin'
+import type { Context } from 'hono'
+
+export class PostAdmin extends ModelAdmin<Post> {
+  actionsRow = ['publish']                // offered on every row of the change list
+  actionsDetail = ['publish', 'sendTest'] // offered on the change page
+  actionsSubmitLine = ['saveAndPublish']  // extra save buttons: save the form, then run the action
+
+  @action({ description: 'Publish now', permissions: ['change'], primary: true })
+  async publish(c: Context, objectId: string) {
+    await Post.objects.filter({ pk: objectId }).update({ published: true })
+  }
+
+  @action({ description: 'Send test email', confirm: 'Send a test email to yourself?' })
+  async sendTest(c: Context, objectId: string) {
+    await this.messageUser(c, 'Sent.')
+  }
+
+  @action({ description: 'Save and publish', permissions: ['change'] })
+  async saveAndPublish(c: Context, obj: Post) {
+    obj.published = true
+    await obj.save()
+  }
+}
+```
+
+Row and change-page actions receive the object's id and run by a `POST`; save-button actions
+receive the saved object. An action can return a `Response`, or nothing to send the user back with
+a message. `confirm` asks before running, `permissions` are checked for that object, and an action
+the user may not run is not shown.
 
 ## Permissions
 
