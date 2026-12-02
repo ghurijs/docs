@@ -458,6 +458,68 @@ ADMIN_ASSETS: { htmx: '/static/htmx.min.js', css: ['/static/admin-brand.css'], j
 The admin's own stylesheet and script are served at `<admin>/static/admin.css` and
 `<admin>/static/admin.js` with long-lived immutable caching (their URLs carry the version).
 
+### Themes
+
+The admin's look is an `AdminTheme`: every page and form fragment it renders (Hono JSX
+components) plus the files it serves under `<admin>/static/`. Where Django lets you override
+`admin/*.html` templates, Ghuri lets a theme replace components; a skin package ships one and
+installs it from its `AppConfig.ready()`, so adding it to `INSTALLED_APPS` is all a project does.
+
+```tsx
+// app.tsx of a skin package, enabled by adding CompactThemeConfig to INSTALLED_APPS
+import { createTheme, type IndexPageProps, setAdminTheme } from '@ghuri/admin'
+import { AppConfig } from '@ghuri/core'
+import { COMPACT_CSS, INTER_WOFF2 } from './static'
+
+const CompactIndex = ({ ctx }: IndexPageProps) => {
+  const { Page, AppList } = ctx.theme          // compose through ctx.theme, not the default components
+  return (
+    <Page ctx={ctx} title={ctx.indexTitle}>
+      <AppList apps={ctx.availableApps} />
+    </Page>
+  )
+}
+
+export const compactTheme = createTheme({
+  name: 'compact',
+  IndexPage: CompactIndex,                     // everything else falls back to the default theme
+  static: { 'admin.css': COMPACT_CSS, 'fonts/inter.woff2': INTER_WOFF2 },   // null removes a default file
+})
+
+export class CompactThemeConfig extends AppConfig {
+  name = '@acme/admin-compact'
+  override label = 'compact_theme'
+  override ready() {
+    setAdminTheme(compactTheme)                // every AdminSite without a theme of its own
+  }
+}
+```
+
+Per site instead: `new AdminSite({ name: 'staff', theme: compactTheme })`, `class StaffSite extends AdminSite {
+theme = compactTheme }` or `admin.site.theme = { Page: MyPage }` (a partial theme is merged onto the default
+theme). `site.getTheme()` returns the theme a site renders with: its own `theme`, else the one installed with
+`setAdminTheme()`, else `defaultTheme` (the Django look).
+
+| Component | Renders |
+|---|---|
+| `Page` | The full HTML page: head, header, breadcrumbs, nav sidebar, messages, content |
+| `Breadcrumbs`, `MessageList`, `AppList` | Parts of the layout and index pages |
+| `IndexPage`, `AppIndexPage` | The home page and one app's models |
+| `LoginPage`, `LoggedOutPage` | Login and logged out |
+| `PasswordFormPage`, `PasswordChangeDonePage` | Password change (also `UserAdmin`'s change-password form) and its done page |
+| `MessagePage`, `DatabaseErrorPage` | A titled page with free content; the change list's database error |
+| `ChangeListPage`, `ChangeFormPage`, `HistoryPage` | The ModelAdmin pages |
+| `DeleteConfirmationPage`, `DeleteSelectedConfirmationPage` | Delete confirmations (the second defaults to the first with `bulk`) |
+| `Fieldset`, `InlineFormset`, `SubmitRow` | Form fragments |
+| `Widget`, `ErrorList` | One field's input (also `listEditable` cells) and an error list |
+| `AutocompleteResults` | The autocomplete endpoint's htmx fragment |
+
+Each component's props type is exported under its name plus `Props` (`ChangeListPageProps`,
+`WidgetProps`, …). Pages receive `ctx` (`AdminContext`), whose `ctx.theme` is the active theme:
+compose through it so a partial theme's overrides reach the pages it does not replace.
+`CsrfInput` and `fieldId` are exported for skins. Theme files that differ from the default get a
+content hash in their URL, so immutable caching stays safe.
+
 ## Users and groups
 
 When `auth` is installed, `UserAdmin` and `GroupAdmin` are registered on `admin.site`, unless you

@@ -412,9 +412,10 @@ model rather than always `__first__`. A swapped model is not returned by `apps.g
 
 :::note[Admin]
 No green "+" related-object popups, no `jsi18n`, no "show facets", no `@` full-text search
-(treated as `icontains`). Templates are JSX components rather than overridable template files;
-customise through `ModelAdmin` options, hooks, CSS and custom views. See the
-[admin reference](/docs/topics/admin-reference/).
+(treated as `icontains`). Templates are JSX components rather than overridable template files:
+replace them with an admin theme (`AdminSite.theme` or `setAdminTheme()`, the equivalent of
+overriding `admin/*.html`), or customise through `ModelAdmin` options, hooks, CSS and custom
+views. See the [admin reference](/docs/topics/admin-reference/#themes).
 :::
 
 :::note[MCP]

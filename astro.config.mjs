@@ -85,7 +85,7 @@ export default defineConfig({
             {
               label: 'Admin',
               description: 'registering models with the admin site and the ModelAdmin reference',
-              paths: ['topics/admin', 'topics/admin-reference'],
+              paths: ['topics/admin', 'topics/admin-reference', 'topics/admin-theme'],
             },
             {
               label: 'Auth',
@@ -150,7 +150,7 @@ export default defineConfig({
             },
             {
               label: 'Admin',
-              items: [{ slug: 'topics/admin' }, { slug: 'topics/admin-reference' }],
+              items: [{ slug: 'topics/admin' }, { slug: 'topics/admin-reference' }, { slug: 'topics/admin-theme' }],
             },
             {
               label: 'REST framework',
