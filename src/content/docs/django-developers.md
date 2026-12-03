@@ -120,6 +120,8 @@ export class Post extends Model({
 | `class Meta: abstract = True` | `static Meta = { abstract: true }` |
 | `objects = PublishedManager()` | `static published = new PublishedManager()` |
 | `def get_queryset(self)` (manager) | `getQueryset()` |
+| `pk = models.CompositePrimaryKey('product_id', 'order_id')` | `pk: new CompositePrimaryKey('productId', 'orderId')` |
+| `item.pk == (1, 'A755H')` | `item.pk` is an array: `[1, 'A755H']` |
 
 ## Queries
 
@@ -447,6 +449,13 @@ Other differences:
 - **Reverse accessors are camelCase**: `user.postSet`, not `user.post_set`. The lookup name is
   `post`.
 - **`inBulk()` returns a `Map`** and **`delete()` returns `[total, perModel]`**.
+- **Composite primary keys** are arrays (`[1, 'A755H']`) rather than tuples, and the errors
+  Django raises as `ValueError` (a `pk` lookup value of the wrong shape, `Max('pk')`) are
+  `TypeError`s. A `CompositePrimaryKey` not named `pk` fails when the model is defined
+  (`ImproperlyConfigured`) instead of at `check` time. `inBulk()` doesn't accept them (a `Map`
+  can't be keyed by an array), `dumpdata` writes the pk as a JSON list, and `ForeignObject` does not
+  exist, so relations to a composite-key model aren't possible yet. See
+  [Composite primary keys](/docs/topics/composite-primary-keys/).
 - **Serializers are async**: `await serializer.isValid()`, `await serializer.getData()`.
 - **Throttles do not trust `X-Forwarded-For` by default.** DRF uses the whole header when
   `NUM_PROXIES` is `None`; Ghuri ignores it unless `NUM_PROXIES` is set and identifies clients by

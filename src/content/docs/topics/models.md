@@ -67,7 +67,9 @@ of class property declarations, TypeScript can infer the instance type:
 | `ManyToManyField` | a related manager |
 
 Every model gets an implicit `id: new BigAutoField({ primaryKey: true })` unless a field sets
-`primaryKey: true`. `instance.pk` is an alias for whichever field is the primary key.
+`primaryKey: true`. `instance.pk` is an alias for whichever field is the primary key. A primary key
+made of several fields is declared with `pk: new CompositePrimaryKey('productId', 'orderId')`; then
+`instance.pk` is an array. See [Composite primary keys](/docs/topics/composite-primary-keys/).
 
 ### Typing results and reverse relations
 
@@ -188,6 +190,7 @@ framework, the agents package and the CLI are built on, and you can use it for g
 Post._meta.label                 // 'blog.Post'
 Post._meta.dbTable               // 'blog_post'
 Post._meta.pk.name               // 'id'
+Post._meta.pkFields              // the primary key's fields (several for a CompositePrimaryKey)
 Post._meta.getField('title').maxLength   // 200
 Post._meta.fields.map((f) => f.name)
 Post._meta.relatedObjects        // reverse relations, e.g. comments
