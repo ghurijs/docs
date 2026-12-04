@@ -291,7 +291,7 @@ export class CrmAgent extends Agent {
       url: 'https://crm.example.com/mcp/',
       token: (ctx) => ctx.extra.crmToken as string,   // sent as Authorization: Bearer …
       prefix: 'crm',                                  // crm_search_contacts, crm_create_note, …
-      needsApproval: 'writes',                        // tools not annotated readOnlyHint
+      needsApproval: { search_contacts: false, '*': true },   // confirm all but the read tools you name
       checkUrl: (url) => {
         if (url.hostname !== 'crm.example.com') throw new Error('host not allowed')
       },
@@ -307,17 +307,28 @@ await new CrmAgent().run('Find Ann and add a note', { user, context: { crmToken 
 | `url` | The server's MCP endpoint, or `(ctx) => url` |
 | `token`, `headers` | A Bearer token or extra headers, or functions of the run context (the signed-in user's credentials) |
 | `prefix`, `include`, `exclude` | Tool name prefix; the remote tools to keep or leave out (server names) |
-| `needsApproval` | `true`, `'writes'`, a list of server tool names, or per name |
-| `checkUrl` | Called with the URL before every request; throw to refuse it |
+| `needsApproval` | `true`, `'writes'` (tools not annotated `readOnlyHint`: this trusts the server), a list of server tool names, or per name with `'*'` as the fallback |
+| `checkUrl` | Called with the URL before every request; throw to refuse it. The only guard against internal addresses |
 | `maxResponseBytes`, `timeoutMs`, `maxPages` | Answer size cap (4 MiB), time limit per request (30 s), `tools/list` pages (20) |
 | `fetch` | The `fetch` to use: a service binding's, or a test's |
 
-Tools come sorted by name, so the cached prompt prefix stays the same between runs. Redirects are never followed. A
-token the server refuses fails the run with `McpClientError` (`status` 401: authenticate again); a forgotten session
-is started again once; a result with `isError` is a tool error the model reads.
+Tools come sorted by name, so the cached prompt prefix stays the same between runs. Redirects are never followed,
+and an SSE answer is read only up to the reply. A token the server refuses fails the run with `McpClientError`
+(`status` 401: authenticate again), as do timeouts; a forgotten session is started again once; a result with
+`isError` is a tool error the model reads. A remote tool named like one of your tools, `find_tools` or another remote
+tool is skipped with a warning.
+
+:::caution[Untrusted URLs and servers]
+Without `checkUrl`, nothing stops the URL from reaching internal addresses (on Node, your private network or cloud
+metadata): set it whenever the URL comes from users or settings rather than a fixed, trusted value. And
+`needsApproval: 'writes'` relies on the server's own `readOnlyHint` annotations; for a server you don't control,
+confirm every tool except an allow-list, as in the example above.
+:::
 
 Any toolkit can load its tools per run this way: implement `loadTools(ctx)` and the agent awaits it when a run starts
-(`agent.loadTools(ctx)` returns a run's tools; `getTools()` stays synchronous).
+(`agent.loadTools(ctx)` returns a run's tools). Those tools hold the run's session and credentials, so they exist only
+inside the run: `getTools()` throws for such a toolkit, an MCP server refuses it, and `requireScopes()` keeps
+`loadTools`.
 
 ### Confirming write tools
 
@@ -348,9 +359,22 @@ Approved calls run (through `onToolCall`, as usual); denied ones reach the model
 message instead of decisions denies what was pending, so every tool call in the history keeps a result. Streams resume
 the same way: `agent.stream([], { conversationId, approvals })`.
 
+Decisions are single use. A run first records them in `agents.ToolApproval` (one row per approval, unique
+`approvalId`, migration `agents.0007_tool_approval`: also an audit trail of who confirmed what) and saves the decision
+in the conversation before any call runs. A second resume of the same approval, or an approval racing a new message,
+gets `ApprovalConflict` (409 over HTTP) and runs nothing. While a confirmed call has no result yet, other turns of
+the conversation get `ApprovalConflict`; if its run died, the call is closed with an "outcome unknown" result after
+ten minutes (`STALE_DECISION_MS`). `import '@ghuri/agents/admin'` registers a read-only `ToolApproval` admin.
+
 Over HTTP, the chat answers `pendingApprovals`; send the decisions as `{ conversationId, approvals: [...] }`, or
 from `useChat` with `addToolApprovalResponse()` (the stream already carries the AI SDK's `tool-approval-request`
 parts). The MCP `ask_<agent>` tool returns `pendingApprovals` and takes `approvals` instead of a `message`.
+
+:::caution[Approvals over MCP]
+Over MCP the **MCP client** decides the approvals, and an MCP client is usually a model: one set to "always allow"
+approves your write tools by itself. Keep tools that need a person's confirmation off MCP, or confirm them in your own
+UI.
+:::
 
 ## Shaping tools for smaller models
 
@@ -515,9 +539,11 @@ if (taskResult.status === 'SUCCESSFUL') console.log(taskResult.returnValue.text)
 
 The task reloads the user, runs the agent and stores the result in the conversation, which is
 created up front so that you can poll `GET …/conversations/<id>/`. A failing run is tried 3 times.
-Messages are saved step by step, and the job records where the conversation ended when it was
-enqueued: a retry continues after what the failed attempt saved, so it neither sends the input
-again nor repeats tool calls that already ran. A job that already answered, or stopped for
+Messages are saved step by step with the run's id (`Message.runId`, migration
+`agents.0004_message_run_id`), and a job keeps one `runId` across its attempts: a retry continues
+after what its own failed attempt saved, so it neither sends the input again nor repeats tool calls
+that already ran. If the conversation went on after those steps (the user kept chatting), the retry
+does not run. A job that already answered, or stopped for
 approvals, is not run again. The worker finds the agent by the name it was registered with
 on an `AgentRouter`; for an agent you enqueue without a router, call
 `registerAgent('editor', EditorAgent)` in a module the worker loads. Route the task with
@@ -557,7 +583,7 @@ runFinished.connect(async ({ model, result, context }) => {
 
 With `AGENTS.TRACE_RUNS: true`, each run is also saved as a `Run` (table `agents_run`, migration
 `agents.0002_run`): agent, model, conversation, user, status (`ok` / `error`), finish reason, steps, input,
-output, cache-read and cache-write input tokens, the cost and the usage of every step (`agents.0004_cache_cost`),
+output, cache-read and cache-write input tokens, the cost and the usage of every step (`agents.0005_cache_cost`),
 the provider's usage object, tool calls (names and inputs), the carried
 context (`{ tenant }`), the error message and the duration. `TRACE_RUNS: { messages: true }` also stores the
 run's messages, which contain prompts and answers: decide how long to keep them. A trace that can't be
@@ -662,13 +688,14 @@ combine limits with [throttling](/docs/topics/rest/throttling/) of the chat endp
 
 With `AgentsConfig` installed, every run is stored as a `Conversation` (owner, agent name, title,
 metadata, timestamps) with its `Message`s (role and AI SDK content parts: text, tool calls with
-their inputs, tool results and errors). Messages are saved step by step: a run that fails after a
+their inputs, tool results and errors). Messages are saved step by step (a step cut off by a provider error keeps
+its tool calls, not its partial text): a run that fails after a
 tool ran keeps that call and its result (continuing does not repeat it), and a run that fails
 before its first step saves nothing. Passing `conversationId` loads the history first.
 
 `Message.content` is the content as JSON text, exactly as it was sent, not `jsonb` (which reorders
 object keys): a replayed history serializes byte for byte like the original, which Anthropic's
-signed thinking blocks and prompt caching need (migration `agents.0005_message_text` converted
+signed thinking blocks and prompt caching need (migration `agents.0006_message_text` converted
 existing rows). Read it with `message.parts()` or `message.toModelMessage()`.
 Conversations belong to their user: another user's id fails with `ConversationNotFound` (404 over
 HTTP). `loadMessages()`, `saveMessages()` and `createConversation()` are exported for custom
@@ -705,17 +732,18 @@ Projects that don't set `CONVERSATION_MODEL` see no change.
 ### Conversations not owned by a user
 
 A service whose users are another product's users (external ids per app or tenant) has no `auth.User` to own its
-conversations. Add owner columns to your conversation model and pass `owner`, field values of that model, to
-`run()`, `stream()` and `enqueue()`. New conversations get them, and a `conversationId` must match them (else
-`ConversationNotFound`):
+conversations. Add owner columns to your conversation model, declare them as `ownerFields`, and pass `owner`, a value
+for each of them, to `run()`, `stream()` and `enqueue()`. New conversations get them (and no `user`), and a
+`conversationId` must match them (else `ConversationNotFound`):
 
 ```ts title="src/assistant/models.ts"
 export class Conversation extends Model({
   ...conversationFields,
-  app: new CharField({ maxLength: 50 }),
-  externalUser: new CharField({ maxLength: 100 }),
+  app: new CharField({ maxLength: 50, default: '' }),
+  externalUser: new CharField({ maxLength: 100, default: '' }),
 }) {
   static Meta = { ordering: ['-updatedAt'] }
+  static ownerFields = ['app', 'externalUser']
 }
 // AGENTS: { CONVERSATION_MODEL: 'assistant.Conversation' }
 ```
@@ -725,8 +753,11 @@ await agent.run('Hi', { owner: { app: 'shop', externalUser: '42' }, conversation
 ```
 
 `Agent.getConversationOwner(user, request)` returns the owner when none is passed, which the chat, conversation and
-MCP endpoints use (`null` / `undefined`: the auth user, as before). An empty owner, or a field the conversation model
-does not have, is `ImproperlyConfigured`. Background jobs carry the owner.
+MCP endpoints use; return `undefined` when the caller can't be identified. A conversation with an owner is only ever
+found with that owner: not by an anonymous caller, not with `owner: null`, not by the (service) account that created
+it. With `ownerFields` declared, the endpoints refuse callers that are neither authenticated nor identified. An
+owner that misses a field, leaves one empty or adds another key is `InvalidConversationOwner` (401); a model without
+`ownerFields` is `ImproperlyConfigured`. Background jobs carry the owner resolved at enqueue (`null` included).
 
 :::caution[Swapping in a project that already has conversations]
 Set `CONVERSATION_MODEL` before the first `migrate` when you can. On a database where
