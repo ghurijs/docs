@@ -142,6 +142,7 @@ export class Post extends Model({
 | `Post.objects.create(title='x')` | `await Post.objects.create({ title: 'x' })` |
 | `obj, created = get_or_create(slug=s, defaults={...})` | `const [obj, created] = await getOrCreate({ slug: s }, { defaults: {...} })` |
 | `bulk_create([...])` | `await bulkCreate([...])` |
+| `bulk_create(objs, update_conflicts=True, unique_fields=[...], update_fields=[...])` | `await bulkCreate(objs, { updateConflicts: true, uniqueFields: [...], updateFields: [...] })` |
 | `qs.update(published=True)` | `await qs.update({ published: true })` |
 | `total, per_model = qs.delete()` | `const [total, perModel] = await qs.delete()` |
 | `qs.in_bulk([1, 2])` (a `dict`) | `await qs.inBulk([1, 2])` (a `Map`) |
@@ -456,6 +457,15 @@ Other differences:
   can't be keyed by an array), `dumpdata` writes the pk as a JSON list, and `ForeignObject` does not
   exist, so relations to a composite-key model aren't possible yet. See
   [Composite primary keys](/docs/topics/composite-primary-keys/).
+- **Upserts go further than `update_conflicts`.** `bulkCreate({ updateConflicts })` follows
+  Django 4.1 (its option errors are `TypeError`s and `FieldError`s rather than `ValueError`s), but
+  `updateFields` may also be an object of expressions, and `Model.objects.upsert(row, { conflict,
+  update, where, returning })` has no Django counterpart: `F('n').add(Excluded('n'))` increments the
+  existing row, `where` can skip the update (an idempotent write), and the stored row comes back
+  through `RETURNING`, all in one statement. In Django this needs raw SQL. With `updateConflicts`,
+  an instance that already had a primary key (a default UUID) gets the key of the row it updated;
+  Django keeps the instance's own, which matches no row. See
+  [Inserting or updating in one statement](/docs/topics/queries/#inserting-or-updating-in-one-statement).
 - **Serializers are async**: `await serializer.isValid()`, `await serializer.getData()`.
 - **Throttles do not trust `X-Forwarded-For` by default.** DRF uses the whole header when
   `NUM_PROXIES` is `None`; Ghuri ignores it unless `NUM_PROXIES` is set and identifies clients by

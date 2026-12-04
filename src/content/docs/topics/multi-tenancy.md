@@ -333,6 +333,7 @@ With a tenant active:
 | Foreign keys to tenant-scoped models | Must point to the same tenant (checked on `save`, `create`, `bulkCreate`, `bulkUpdate` and `update`). |
 | `update(values)` | Scoped; refuses changing the tenant or pointing foreign keys at another tenant. |
 | `bulkCreate()` | Fills and checks the tenant and foreign keys. |
+| `upsert()`, `bulkCreate({ updateConflicts })` | As `bulkCreate()`. The conflict fields must include the tenant field (`conflict: ['store', 'handle']`), so only a row of the current tenant can be updated, and the update may not change the tenant. |
 | `bulkUpdate()` | Refuses objects of another tenant and changes to the tenant field. |
 | `delete()` | Scoped; cascades follow the same-tenant foreign keys. |
 | Many-to-many `add()` | Both sides must belong to the current tenant. |

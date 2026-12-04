@@ -72,6 +72,79 @@ await Post.objects.bulkUpdate(posts, ['title', 'status'])   // number of rows
 `bulkCreate()` uses multi-row `INSERT`s and sets primary keys on the instances (except with
 `ignoreConflicts`); like `bulkUpdate()`, it does not call `save()` or send signals.
 
+## Inserting or updating in one statement
+
+`getOrCreate()` and `updateOrCreate()` read first and then write: two or three statements, and
+under concurrency a retry. When a row should be inserted, or changed if it already exists,
+`upsert()` does it in a single `INSERT … ON CONFLICT (…) DO UPDATE SET … RETURNING …`, which
+the database applies atomically. It works the same on Postgres, SQLite and D1.
+
+```ts
+import { Excluded, F, Q } from '@ghuri/orm'
+
+// A per-month usage counter: insert the row, or add to it.
+const usage = await Usage.objects.upsert(
+  { shop, monthYyyymm: 202612, totalUsed: 1, lastEventId: event.id },
+  {
+    conflict: ['shop', 'monthYyyymm'],            // a unique constraint, or 'pk'
+    update: {
+      totalUsed: F('totalUsed').add(Excluded('totalUsed')),
+      lastEventId: Excluded('lastEventId'),
+    },
+    where: Q.not({ lastEventId: Excluded('lastEventId') }),   // optional
+    returning: ['totalUsed'],                                  // optional
+  },
+)
+// usage: { totalUsed: 7 }, or null when `where` skipped the update
+```
+
+- `conflict` names the fields of the primary key or a unique constraint (`uniqueTogether`,
+  `unique: true`) whose violation turns the insert into an update. `'pk'` (or `['pk']`) is the
+  primary key, including every member of a [composite primary key](/docs/topics/composite-primary-keys/).
+- `update` says what to set on the existing row. In an expression, `F('field')` is the existing
+  value and `Excluded('field')` is the value that would have been inserted. A list of names,
+  `update: ['total', 'status']`, sets each to its incoming value. Primary-key fields can't be
+  updated.
+- `where` is a filter on the existing row (with `F()` and `Excluded()` allowed). When it doesn't
+  hold, the row is left alone and `upsert()` returns `null`. Above, a replayed event with the same
+  `lastEventId` is skipped, which makes the write idempotent.
+- `upsert()` returns the row as stored after the write, read back with `RETURNING`: a model
+  instance, or with `returning: ['field', …]` an object of just those fields. It returns `null`
+  only when `where` skipped the update.
+
+Concurrent upserts of the same row never lose an increment: 40 simultaneous calls of the example
+above leave `totalUsed` at 40, and each call gets back its own new total. Like `bulkCreate()`,
+`upsert()` doesn't call `save()` or send signals. It needs the conflict columns to be covered by a
+primary key or unique constraint; otherwise the database rejects the statement.
+
+On the update path only the fields in `update` change. An `autoNow` field such as `updatedAt` keeps
+its old value, as in Django, unless you list it: `update: { …, updatedAt: Excluded('updatedAt') }`
+(or `updateFields: [..., 'updatedAt']` with `bulkCreate()`).
+
+`bulkCreate()` does the same for many rows with Django's options. `uniqueFields` is the conflict
+target and `updateFields` what to update, as field names (each set to its incoming value) or, as
+with `upsert()`, an object of expressions:
+
+```ts
+await Usage.objects.bulkCreate(rows, {
+  updateConflicts: true,
+  uniqueFields: ['shop', 'monthYyyymm'],
+  updateFields: ['totalUsed'],                                 // Django: copy the incoming value
+})
+await Usage.objects.bulkCreate(rows, {
+  updateConflicts: true,
+  uniqueFields: ['shop', 'monthYyyymm'],
+  updateFields: { totalUsed: F('totalUsed').add(Excluded('totalUsed')) },
+})
+```
+
+With `updateConflicts`, every instance gets the primary key of its stored row, whether the row was
+inserted or updated, even when the instance already had a key (a default UUID that was never
+stored). On Postgres, one statement can't touch the same row twice, so two objects with the same
+`uniqueFields` values in one `bulkCreate()` call fail with a database error ("ON CONFLICT DO UPDATE
+command cannot affect row a second time"). SQLite and D1 apply both, in order. Remove duplicates
+before the call so the result doesn't depend on the database.
+
 ## Retrieving objects
 
 ```ts
@@ -207,7 +280,9 @@ await Post.objects.filter({ updatedAt__gt: F('createdAt') })
 await Post.objects.filter({ views__gt: F('likes').mul(2) })
 ```
 
-`F` supports `add`, `sub`, `mul`, `div` and `mod`, and `asc()`/`desc()` for ordering.
+`F` supports `add`, `sub`, `mul`, `div` and `mod`, and `asc()`/`desc()` for ordering. In an
+[upsert](#inserting-or-updating-in-one-statement), `Excluded('field')` is the incoming value next
+to `F('field')`, the existing one.
 
 ## Aggregation and annotation
 
