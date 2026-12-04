@@ -361,10 +361,12 @@ the same way: `agent.stream([], { conversationId, approvals })`.
 
 Decisions are single use. A run first records them in `agents.ToolApproval` (one row per approval, unique
 `approvalId`, migration `agents.0007_tool_approval`: also an audit trail of who confirmed what) and saves the decision
-in the conversation before any call runs. A second resume of the same approval, or an approval racing a new message,
-gets `ApprovalConflict` (409 over HTTP) and runs nothing. While a confirmed call has no result yet, other turns of
-the conversation get `ApprovalConflict`; if its run died, the call is closed with an "outcome unknown" result after
-ten minutes (`STALE_DECISION_MS`). `import '@ghuri/agents/admin'` registers a read-only `ToolApproval` admin.
+in the conversation before any call runs, in one transaction (on D1 the claim is released if saving fails, and a
+claim whose decision was never saved expires after a minute). A second resume of the same approval, or an approval
+racing a new message, gets `ApprovalConflict` (409 over HTTP) and runs nothing. While a confirmed call has no result
+yet, other turns of the conversation get `ApprovalConflict`; if its run died, one request closes the call with an
+"outcome unknown" result after ten minutes (`STALE_DECISION_MS`), and a real result arriving later is not saved:
+each call keeps exactly one result (`ToolApproval.state`: `claimed`, `done` or `closed`). `import '@ghuri/agents/admin'` registers a read-only `ToolApproval` admin.
 
 Over HTTP, the chat answers `pendingApprovals`; send the decisions as `{ conversationId, approvals: [...] }`, or
 from `useChat` with `addToolApprovalResponse()` (the stream already carries the AI SDK's `tool-approval-request`
@@ -689,7 +691,7 @@ combine limits with [throttling](/docs/topics/rest/throttling/) of the chat endp
 With `AgentsConfig` installed, every run is stored as a `Conversation` (owner, agent name, title,
 metadata, timestamps) with its `Message`s (role and AI SDK content parts: text, tool calls with
 their inputs, tool results and errors). Messages are saved step by step (a step cut off by a provider error keeps
-its tool calls, not its partial text): a run that fails after a
+the tool calls that ran and their results, not its partial text): a run that fails after a
 tool ran keeps that call and its result (continuing does not repeat it), and a run that fails
 before its first step saves nothing. Passing `conversationId` loads the history first.
 
