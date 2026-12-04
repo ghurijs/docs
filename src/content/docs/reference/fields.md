@@ -68,6 +68,15 @@ detected by `makemigrations` yet.
 `BigAutoField` values are returned as JavaScript `number`. They are exact up to
 `Number.MAX_SAFE_INTEGER` (about 9 × 10<sup>15</sup>), which no realistic auto-increment reaches.
 
+### Composite primary keys
+
+| Field | TS type | SQLite / D1 | Postgres |
+|---|---|---|---|
+| `CompositePrimaryKey('a', 'b', …)` | `unknown[]` (one value per member) | no column; `PRIMARY KEY ("a", "b")` | same |
+
+Must be named `pk`; takes the member field names (or attnames) and, optionally,
+`{ verboseName, helpText, dbComment }`. See [Composite primary keys](/docs/topics/composite-primary-keys/).
+
 ### Text
 
 | Field | TS type | SQLite / D1 | Postgres | Specific options |
