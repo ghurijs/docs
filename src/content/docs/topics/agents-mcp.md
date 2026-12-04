@@ -55,7 +55,7 @@ path('mcp/', mcp.urls)
 | Source | MCP tools |
 |---|---|
 | `tools: [...]` | Every tool of each toolkit (`ModelTools`, `ViewSetTools`, `RouterTools`), plus `tool({ name, description, execute })` objects. Names such as `posts_list`, `orders_retrieve` |
-| `agents` | One `ask_<name>` tool per registered agent, taking `{ message, conversationId? }` and returning `{ text, conversationId }`. Its description is the agent's `static description` |
+| `agents` | One `ask_<name>` tool per registered agent, taking `{ message, conversationId? }` and returning `{ text, conversationId }`. When the agent stops for [approvals](/docs/topics/agents/#confirming-write-tools), the result also has `pendingApprovals`; call again with `{ conversationId, approvals: [{ approvalId, approved, reason? }] }` instead of a `message`. Its description is the agent's `static description` |
 
 Tools carry JSON Schema `inputSchema`s generated from your serializers or Zod schemas, and MCP
 annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`). Two tools with the same name
@@ -66,6 +66,9 @@ The tools listed in an agent's own `tools` are **not** exposed one by one; the a
 only through its `ask_<name>` tool, which runs the agent (and its permission checks) as the user.
 To give MCP clients direct access to the same toolkits, pass them in `tools`.
 :::
+
+To go the other way (an agent that uses another server's MCP tools), see
+[Tools from a remote MCP server](/docs/topics/agents/#tools-from-a-remote-mcp-server).
 
 ### Options
 

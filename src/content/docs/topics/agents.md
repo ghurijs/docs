@@ -177,12 +177,30 @@ Ask for confirmation before publishing.`
 | `static agentName` | Name stored on conversations and used for MCP (`ask_<name>`). Default: the class name minus `Agent`, kebab-cased. Set it explicitly, because minifiers rename classes. `AgentRouter.register(name, ...)` overrides it |
 | `static description` | Shown to MCP clients for the `ask_<name>` tool |
 | `model` | `'provider:model-id'` (`workers-ai:`, `anthropic:`, `openai:`) or an AI SDK `LanguageModel` instance. Default: `AGENTS.DEFAULT_MODEL` |
-| `instructions` | The system prompt: a string, or a function of the run context, `(ctx) => string` |
+| `instructions` | The system prompt: a string, AI SDK system messages (with `providerOptions`, e.g. a prompt-cache breakpoint), or a function of the run context returning either |
 | `tools` | `ModelTools`, `ViewSetTools` and `RouterTools` instances and `tool()` objects, plus `@tool` methods and `static tools` |
 | `permissionClasses` | Who may talk to the agent at all. Default: `AGENTS.PERMISSION_CLASSES` |
 | `maxSteps` | Overrides `AGENTS.MAX_STEPS` |
 | `temperature`, `maxOutputTokens`, `providerOptions` | Passed to the AI SDK |
 | `memory` | `false` for stateless runs (default `true` when `AgentsConfig` is installed) |
+
+### Caching the instructions
+
+On Anthropic, the cheapest layout for an agent loop is an explicit cache breakpoint after the tools and the system
+prompt: every conversation of the agent then reads that prefix from the cache, including its first turn. Give the
+instructions as a system message with `providerOptions`:
+
+```ts
+instructions = {
+  role: 'system' as const,
+  content: 'You help authors manage their blog.',
+  providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
+}
+```
+
+An array of system messages works too (put the breakpoint on the last static one). With `toolSearch`, its note is
+appended to the last system message, before the breakpoint. Tools keep their declaration order, so the cached prefix
+stays the same between runs; `result.stepUsage` shows the cache reads and writes of every model call.
 
 There is no `this.user` on an agent: tools receive the user in their context argument, and
 instructions functions and hooks receive the run context (`ctx.user`, `ctx.conversation`).
@@ -215,6 +233,7 @@ Tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`
 | `filterFields` | Exact-match filter arguments on the list tool |
 | `pageSize`, `maxPageSize` | Rows per page (default 20) and the most the model may request (default `Math.max(100, pageSize)`). Keep them small: every row costs tokens |
 | `prefix`, `descriptions` | Tool name prefix, and per-action descriptions |
+| `needsApproval` | Ask the user to confirm calls first: `true`, `'writes'` (create, update, delete), a list of actions, or per action (`{ delete: true, update: (input) => 'total' in input }`). See [Confirming write tools](#confirming-write-tools) |
 
 Default to read-only tools and add write actions deliberately. Anything the tool can do, a
 prompt injection in a post body can ask the model to do.
@@ -232,7 +251,7 @@ new ViewSetTools(router.registry[0])   // every routed action of one registratio
 ```
 
 `'delete'` is accepted as an alias of `destroy`. Options: `actions`, `prefix`, `basename`,
-`descriptions`.
+`descriptions`, `needsApproval` (as for `ModelTools`; `'writes'` means every action that is not read-only).
 
 ### `RouterTools`
 
@@ -242,6 +261,7 @@ new ViewSetTools(router.registry[0])   // every routed action of one registratio
 new RouterTools(router)                                                   // the whole API
 new RouterTools(router, { include: ['posts', 'comments'], readOnly: true })
 new RouterTools(router, { exclude: ['users', 'posts_destroy'], actions: { posts: ['list', 'create'] } })
+new RouterTools(router, { needsApproval: 'writes' })                      // or per registration: { posts: ['destroy'] }
 ```
 
 ### Custom tools: `tool()`
@@ -255,6 +275,108 @@ method of the same name, or put a standalone `tool({ name, description, execute 
 Throw `ToolError` for failures the model should see. Permission, not-found and validation errors
 raised by Ghuri are shown to the model too. Other exceptions are reported as "The tool failed
 with an internal error." (the real message only with `DEBUG`) and logged.
+
+### Tools from a remote MCP server
+
+`McpClientTools` gives an agent another service's MCP tools. It lists them when a run starts and calls them over one
+session (Streamable HTTP, JSON or SSE answers), as the run's user: `url`, `headers` and `token` may be functions of
+the run context. It uses only `fetch`, so it runs on Workers.
+
+```ts
+import { McpClientTools } from '@ghuri/agents'
+
+export class CrmAgent extends Agent {
+  tools = [
+    new McpClientTools({
+      url: 'https://crm.example.com/mcp/',
+      token: (ctx) => ctx.extra.crmToken as string,   // sent as Authorization: Bearer …
+      prefix: 'crm',                                  // crm_search_contacts, crm_create_note, …
+      needsApproval: { search_contacts: false, '*': true },   // confirm all but the read tools you name
+      checkUrl: (url) => {
+        if (url.hostname !== 'crm.example.com') throw new Error('host not allowed')
+      },
+    }),
+  ]
+}
+
+await new CrmAgent().run('Find Ann and add a note', { user, context: { crmToken } })
+```
+
+| Option | Meaning |
+|---|---|
+| `url` | The server's MCP endpoint, or `(ctx) => url` |
+| `token`, `headers` | A Bearer token or extra headers, or functions of the run context (the signed-in user's credentials) |
+| `prefix`, `include`, `exclude` | Tool name prefix; the remote tools to keep or leave out (server names) |
+| `needsApproval` | `true`, `'writes'` (tools not annotated `readOnlyHint`: this trusts the server), a list of server tool names, or per name with `'*'` as the fallback |
+| `checkUrl` | Called with the URL before every request; throw to refuse it. The only guard against internal addresses |
+| `maxResponseBytes`, `timeoutMs`, `maxPages` | Answer size cap (4 MiB), time limit per request (30 s), `tools/list` pages (20) |
+| `fetch` | The `fetch` to use: a service binding's, or a test's |
+
+Tools come sorted by name, so the cached prompt prefix stays the same between runs. Redirects are never followed,
+and an SSE answer is read only up to the reply. A token the server refuses fails the run with `McpClientError`
+(`status` 401: authenticate again), as do timeouts; a forgotten session is started again once; a result with
+`isError` is a tool error the model reads. A remote tool named like one of your tools, `find_tools` or another remote
+tool is skipped with a warning.
+
+:::caution[Untrusted URLs and servers]
+Without `checkUrl`, nothing stops the URL from reaching internal addresses (on Node, your private network or cloud
+metadata): set it whenever the URL comes from users or settings rather than a fixed, trusted value. And
+`needsApproval: 'writes'` relies on the server's own `readOnlyHint` annotations; for a server you don't control,
+confirm every tool except an allow-list, as in the example above.
+:::
+
+Any toolkit can load its tools per run this way: implement `loadTools(ctx)` and the agent awaits it when a run starts
+(`agent.loadTools(ctx)` returns a run's tools). Those tools hold the run's session and credentials, so they exist only
+inside the run: `getTools()` throws for such a toolkit, an MCP server refuses it, and `requireScopes()` keeps
+`loadTools`.
+
+### Confirming write tools
+
+A tool with `needsApproval` does not run until the user confirms the call. The run stops before it with the call in
+`result.pendingApprovals`, saved in the conversation, and `resume()` continues with the user's decisions:
+
+```ts
+@tool({
+  description: 'Refund an order',
+  input: z.object({ orderId: z.number(), amount: z.number() }),
+  needsApproval: ({ amount }) => amount > 50,     // or true
+})
+async refund({ orderId, amount }, { user }) { … }
+
+const r = await agent.run('Refund order 12', { user })
+r.pendingApprovals
+// [{ approvalId: 'aitxt-…', toolCallId: 'call_1', toolName: 'refund', input: { orderId: 12, amount: 80 } }]
+
+const done = await agent.resume(
+  r.conversationId,
+  [{ approvalId: r.pendingApprovals[0].approvalId, approved: true }],   // or approved: false, reason: '…'
+  { user },
+)
+```
+
+Approved calls run (through `onToolCall`, as usual); denied ones reach the model as `execution-denied` with your
+`reason`, and the run goes on. Every pending approval needs a decision, else `InvalidApproval` (400 over HTTP). A new
+message instead of decisions denies what was pending, so every tool call in the history keeps a result. Streams resume
+the same way: `agent.stream([], { conversationId, approvals })`.
+
+Decisions are single use. A run first records them in `agents.ToolApproval` (one row per approval, unique
+`approvalId`, migration `agents.0007_tool_approval`: also an audit trail of who confirmed what) and saves the decision
+in the conversation before any call runs, in one transaction (on D1 the claim is released if saving fails, and a
+claim whose decision was never saved expires after a minute). A second resume of the same approval, or an approval
+racing a new message, gets `ApprovalConflict` (409 over HTTP) and runs nothing. While a confirmed call has no result
+yet, other turns of the conversation get `ApprovalConflict`; if its run died, one request closes the call with an
+"outcome unknown" result after ten minutes (`STALE_DECISION_MS`), and a real result arriving later is not saved:
+each call keeps exactly one result (`ToolApproval.state`: `claimed`, `done` or `closed`). `import '@ghuri/agents/admin'` registers a read-only `ToolApproval` admin.
+
+Over HTTP, the chat answers `pendingApprovals`; send the decisions as `{ conversationId, approvals: [...] }`, or
+from `useChat` with `addToolApprovalResponse()` (the stream already carries the AI SDK's `tool-approval-request`
+parts). The MCP `ask_<agent>` tool returns `pendingApprovals` and takes `approvals` instead of a `message`.
+
+:::caution[Approvals over MCP]
+Over MCP the **MCP client** decides the approvals, and an MCP client is usually a model: one set to "always allow"
+approves your write tools by itself. Keep tools that need a person's confirmation off MCP, or confirm them in your own
+UI.
+:::
 
 ## Shaping tools for smaller models
 
@@ -336,9 +458,9 @@ Endpoints for each registered agent:
 
 | Method and path | Purpose |
 |---|---|
-| `POST /agents/editor/chat` | Send `{ message, conversationId? }` (or an AI SDK `useChat` body with `messages`). Answers JSON, or server-sent events with `Accept: text/event-stream` or `?stream=1` |
+| `POST /agents/editor/chat` | Send `{ message, conversationId? }` (or an AI SDK `useChat` body with `messages`), or `{ conversationId, approvals }` to decide [pending approvals](#confirming-write-tools). Answers JSON (with `pendingApprovals`), or server-sent events with `Accept: text/event-stream` or `?stream=1` |
 | `GET /agents/editor/conversations/` | The user's conversations, `{ count, results }` (`?limit=&offset=`) |
-| `GET /agents/editor/conversations/<id>/` | One conversation with its messages (owner only) |
+| `GET /agents/editor/conversations/<id>/` | One conversation with its messages (owner only). `?after=<message id>` returns only the messages saved since: a client that lost its stream catches up |
 | `DELETE /agents/editor/conversations/<id>/` | Delete it (owner only) |
 
 Requests are authenticated with `AGENTS.AUTHENTICATION_CLASSES` (default: your
@@ -383,15 +505,24 @@ result.text              // final answer
 result.toolCalls         // [{ toolName, input, output } | { toolName, input, error }]
 result.messages          // AI SDK messages added by this run
 result.usage             // tokens
+result.stepUsage         // usage and cost of every model call (cache reads and writes included)
+result.cost              // dollars at AGENTS.PRICES, or null
+result.pendingApprovals  // tool calls waiting for the user's confirmation
 result.conversationId    // the stored conversation
 
 await EditorAgent.run('…', { user, conversationId })   // static shortcut
 const s = await new EditorAgent().stream('…', { user })  // s.toUIMessageStreamResponse(), s.textStream, await s.done
 ```
 
+`await s.done` rejects with the provider's own error (rate limit, overload, bad request) when the stream fails, and
+the same error reaches `Run.error` and `runFinished`.
+
+```ts
+```
+
 Run options: `user`, `conversationId`, `signal`, `memory`, `checkPermissions` (check the agent's
-`permissionClasses`; the HTTP and MCP layers always do) and `context` (free-form values for
-hooks). Hooks: `beforeRun(ctx)`, `onToolCall(call, ctx)` (throw a `ToolError` to refuse a call)
+`permissionClasses`; the HTTP and MCP layers always do), `context` (free-form values for
+hooks), `owner` (see [Conversations not owned by a user](#conversations-not-owned-by-a-user)) and `approvals`. Hooks: `beforeRun(ctx)`, `onToolCall(call, ctx)` (throw a `ToolError` to refuse a call)
 and `afterRun(result, ctx)`.
 
 ### Background runs
@@ -410,8 +541,12 @@ if (taskResult.status === 'SUCCESSFUL') console.log(taskResult.returnValue.text)
 
 The task reloads the user, runs the agent and stores the result in the conversation, which is
 created up front so that you can poll `GET …/conversations/<id>/`. A failing run is tried 3 times.
-Messages are saved only when a run finishes, so a retry does not duplicate them, but tools that
-ran before a model error run again. The worker finds the agent by the name it was registered with
+Messages are saved step by step with the run's id (`Message.runId`, migration
+`agents.0004_message_run_id`), and a job keeps one `runId` across its attempts: a retry continues
+after what its own failed attempt saved, so it neither sends the input again nor repeats tool calls
+that already ran. If the conversation went on after those steps (the user kept chatting), the retry
+does not run. A job that already answered, or stopped for
+approvals, is not run again. The worker finds the agent by the name it was registered with
 on an `AgentRouter`; for an agent you enqueue without a router, call
 `registerAgent('editor', EditorAgent)` in a module the worker loads. Route the task with
 `AGENTS.TASK`:
@@ -450,10 +585,33 @@ runFinished.connect(async ({ model, result, context }) => {
 
 With `AGENTS.TRACE_RUNS: true`, each run is also saved as a `Run` (table `agents_run`, migration
 `agents.0002_run`): agent, model, conversation, user, status (`ok` / `error`), finish reason, steps, input,
-output and cached input tokens, the provider's usage object, tool calls (names and inputs), the carried
+output, cache-read and cache-write input tokens, the cost and the usage of every step (`agents.0005_cache_cost`),
+the provider's usage object, tool calls (names and inputs), the carried
 context (`{ tenant }`), the error message and the duration. `TRACE_RUNS: { messages: true }` also stores the
 run's messages, which contain prompts and answers: decide how long to keep them. A trace that can't be
 saved (for example before `ghuri migrate`) logs one warning and never fails the run.
+
+### Cost
+
+`AGENTS.PRICES` prices models in US dollars per million tokens. Every model call (step) is priced on its own, so
+cache writes, cache reads and long-context rates are counted where they happen:
+
+```ts
+AGENTS: {
+  PRICES: {
+    'anthropic:claude-haiku-4-5': { input: 1, output: 5, cachedInput: 0.1, cacheWrite: 1.25 },
+    'anthropic:claude-sonnet-4-5': {
+      input: 3, output: 15, cachedInput: 0.3, cacheWrite: 3.75,
+      above: { tokens: 200_000, input: 6, output: 22.5 },   // calls with more input tokens than this
+    },
+  },
+}
+```
+
+Keys are `'<provider>:<model-id>'` as the agent names its model (a bare model id matches too). `PRICES` may also be
+a function `(model, usage) => dollars`. The cost is on `result.cost` and `result.stepUsage[].cost`, on `Run.cost`,
+and in the `runFinished` (`cost`, `stepUsage`) and `usageRecorded` (`cost`) signals; it is `null` for a model
+without a price. A run that fails after some steps reports (and counts) the usage of the steps that finished.
 
 ## Usage limits
 
@@ -486,8 +644,9 @@ counted; a function for the whole setting, `USAGE_LIMITS: (subject) => …`, cov
 receives `{ scope, key, user }` and returns `{ day?, month? }`, or `null` for no limit (the subject is still
 counted). It runs before every run, so keep it cheap or cache it.
 
-**What counts.** The run's total tokens (`usage.totalTokens`, else input + output), all steps included. Cached input
-reads are part of the input and also kept apart. Failed runs report no usage and count nothing.
+**What counts.** The run's total tokens (`usage.totalTokens`, else input + output), all steps included. Cache reads
+and writes are part of the input and also kept apart (`cachedInputTokens`, `cacheWriteTokens`). A failed run counts
+the steps that finished before it failed.
 
 **Where it is checked.**
 
@@ -531,7 +690,15 @@ combine limits with [throttling](/docs/topics/rest/throttling/) of the chat endp
 
 With `AgentsConfig` installed, every run is stored as a `Conversation` (owner, agent name, title,
 metadata, timestamps) with its `Message`s (role and AI SDK content parts: text, tool calls with
-their inputs, tool results and errors). Passing `conversationId` loads the history first.
+their inputs, tool results and errors). Messages are saved step by step (a step cut off by a provider error keeps
+the tool calls that ran and their results, not its partial text): a run that fails after a
+tool ran keeps that call and its result (continuing does not repeat it), and a run that fails
+before its first step saves nothing. Passing `conversationId` loads the history first.
+
+`Message.content` is the content as JSON text, exactly as it was sent, not `jsonb` (which reorders
+object keys): a replayed history serializes byte for byte like the original, which Anthropic's
+signed thinking blocks and prompt caching need (migration `agents.0006_message_text` converted
+existing rows). Read it with `message.parts()` or `message.toModelMessage()`.
 Conversations belong to their user: another user's id fails with `ConversationNotFound` (404 over
 HTTP). `loadMessages()`, `saveMessages()` and `createConversation()` are exported for custom
 flows.
@@ -563,6 +730,36 @@ not scoped themselves: they are reached through their conversation. `agents.Conv
 no table, and its manager throws.
 
 Projects that don't set `CONVERSATION_MODEL` see no change.
+
+### Conversations not owned by a user
+
+A service whose users are another product's users (external ids per app or tenant) has no `auth.User` to own its
+conversations. Add owner columns to your conversation model, declare them as `ownerFields`, and pass `owner`, a value
+for each of them, to `run()`, `stream()` and `enqueue()`. New conversations get them (and no `user`), and a
+`conversationId` must match them (else `ConversationNotFound`):
+
+```ts title="src/assistant/models.ts"
+export class Conversation extends Model({
+  ...conversationFields,
+  app: new CharField({ maxLength: 50, default: '' }),
+  externalUser: new CharField({ maxLength: 100, default: '' }),
+}) {
+  static Meta = { ordering: ['-updatedAt'] }
+  static ownerFields = ['app', 'externalUser']
+}
+// AGENTS: { CONVERSATION_MODEL: 'assistant.Conversation' }
+```
+
+```ts
+await agent.run('Hi', { owner: { app: 'shop', externalUser: '42' }, conversationId })
+```
+
+`Agent.getConversationOwner(user, request)` returns the owner when none is passed, which the chat, conversation and
+MCP endpoints use; return `undefined` when the caller can't be identified. A conversation with an owner is only ever
+found with that owner: not by an anonymous caller, not with `owner: null`, not by the (service) account that created
+it. With `ownerFields` declared, the endpoints refuse callers that are neither authenticated nor identified. An
+owner that misses a field, leaves one empty or adds another key is `InvalidConversationOwner` (401); a model without
+`ownerFields` is `ImproperlyConfigured`. Background jobs carry the owner resolved at enqueue (`null` included).
 
 :::caution[Swapping in a project that already has conversations]
 Set `CONVERSATION_MODEL` before the first `migrate` when you can. On a database where
