@@ -121,6 +121,8 @@ export class Post extends Model({
 | `objects = PublishedManager()` | `static published = new PublishedManager()` |
 | `def get_queryset(self)` (manager) | `getQueryset()` |
 | `pk = models.CompositePrimaryKey('product_id', 'order_id')` | `pk: new CompositePrimaryKey('productId', 'orderId')` |
+| `models.DateTimeField(db_default=Now())` | `new DateTimeField({ dbDefault: Now() })` |
+| `models.GeneratedField(expression=F('a') * F('b'), output_field=models.IntegerField(), db_persist=True)` | `new GeneratedField({ expression: F('a').mul(F('b')), outputField: new IntegerField(), dbPersist: true })` |
 | `item.pk == (1, 'A755H')` | `item.pk` is an array: `[1, 'A755H']` |
 
 ## Queries
@@ -457,6 +459,14 @@ Other differences:
   can't be keyed by an array), `dumpdata` writes the pk as a JSON list, and `ForeignObject` does not
   exist, so relations to a composite-key model aren't possible yet. See
   [Composite primary keys](/docs/topics/composite-primary-keys/).
+- **Database defaults and generated fields** follow Django 5.0 (`DatabaseDefault` on new instances,
+  values read back after an insert), with these differences: `RawSQL` and `Func` are classes
+  (`new RawSQL('gen_random_uuid()')`), and migration files import the expressions they use from
+  `@ghuri/orm/migrations`. `save()` also reads a `GeneratedField` back after an update (`UPDATE …
+  RETURNING`), where Django needs `refresh_from_db()`. Errors Django raises as `ValueError` or reports as
+  system checks (`dbPersist` missing, a `dbDefault` that refers to a column, a non-persisted generated
+  field on Postgres) are thrown when the field is defined or when its column is created. See
+  [Database defaults and generated fields](/docs/topics/models/#database-defaults-and-generated-fields).
 - **Upserts go further than `update_conflicts`.** `bulkCreate({ updateConflicts })` follows
   Django 4.1 (its option errors are `TypeError`s and `FieldError`s rather than `ValueError`s), but
   `updateFields` may also be an object of expressions, and `Model.objects.upsert(row, { conflict,

@@ -80,7 +80,8 @@ when the serializer is nested as a field.
 
 `ModelSerializer` builds its fields from the model's `_meta`: field types, `maxLength`,
 `choices`, `null`/`blank` (which become `allowNull`/`required`), unique constraints and
-relations. You list the fields you want in `static Meta`.
+relations. A field with a `default` or a `dbDefault` isn't required either, as in DRF 3.15.
+You list the fields you want in `static Meta`.
 
 ```ts title="src/blog/serializers.ts"
 import { ModelSerializer, CharField, ValidationError } from '@ghuri/rest'

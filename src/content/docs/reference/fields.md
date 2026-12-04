@@ -33,7 +33,7 @@ Accepted by every field.
 | `null` | `boolean` | `false` | Store SQL `NULL` for missing values. The TypeScript type becomes `T \| null`. |
 | `blank` | `boolean` | `false` | Allow empty values in validation (serializers, admin forms). |
 | `default` | `T \| () => T` | none | Default value, or a function called for each new instance. |
-| `dbDefault` | value | none | Default emitted in the DDL (`DEFAULT` clause). |
+| `dbDefault` | value \| expression | none | Default filled by the database (`DEFAULT` clause), e.g. `Now()`. New instances hold `DatabaseDefault` until saved; the stored value is read back. See [Database defaults](/docs/topics/models/#database-defaults-and-generated-fields). |
 | `choices` | `Array<[value, label]> \| enum object` | none | Restrict values (checked by `fullClean()`); the admin renders a select. |
 | `primaryKey` | `boolean` | `false` | Make this the primary key. Implies `null: false`, `unique: true`. Disables the implicit `id`. |
 | `unique` | `boolean` | `false` | Add a unique constraint. |
@@ -134,6 +134,12 @@ Django.
 | `BinaryField` | `Uint8Array` | `blob` | `bytea` | not editable by default; base64 in fixtures |
 
 Type a `JSONField` with a generic: `new JSONField<{ theme: string }>({ default: () => ({ theme: 'light' }) })`.
+
+### Generated fields
+
+| Field | Column | Options |
+|---|---|---|
+| `GeneratedField` | `GENERATED ALWAYS AS (expression) STORED` / `VIRTUAL`, typed by `outputField` | `expression` (`F()`, `Func`, `Concat`, `RawSQL`, … over columns of the same row), `outputField` (a field instance), `dbPersist` (`true` stored, `false` virtual: SQLite and D1 only). Read-only; no `default` or `dbDefault`. See [Database defaults and generated fields](/docs/topics/models/#database-defaults-and-generated-fields). |
 
 ### Files (`@ghuri/storage`)
 
