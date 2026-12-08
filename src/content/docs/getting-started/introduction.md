@@ -39,7 +39,7 @@ touches the database is `async`), the change is mechanical and documented in
 
 | Layer | Library |
 |---|---|
-| HTTP routing, middleware, JSX rendering | [Hono](https://hono.dev) |
+| HTTP routing, middleware, JSX rendering | [Hono](https://hono.dev) 5 |
 | SQL generation and dialects | [Drizzle ORM](https://orm.drizzle.team) |
 | Local development and deploys | [Wrangler](https://developers.cloudflare.com/workers/wrangler/) |
 | Node runtime | `@hono/node-server` |

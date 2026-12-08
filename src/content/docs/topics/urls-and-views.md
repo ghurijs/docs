@@ -221,7 +221,13 @@ response, as Django does:
 | `ValidationError` | 400 with `{ detail, errors: { field: [messages] } }` |
 | `MethodNotAllowed(method, allowed)` | 405 with an `Allow` header |
 | Hono's `HTTPException` | its status, or its own response |
+| a `Response` (`throw c.redirect('/login/')`) | that response |
 | anything else | 500 |
+
+This works from middleware too. A thrown value that is not an `Error` (a `Response`, a string)
+reaches the handler as it was thrown: Hono 5 wraps such values in an `Error` before its
+`onError`, and Ghuri unwraps them again (`unwrapThrown(err)` from `@ghuri/core` does the same in
+your own Hono code).
 
 The error body is JSON (`{ "detail": "…" }`) when `wantsJson(c)` is true: the path is under
 one of `API_PATH_PREFIXES` (default `['/api']`), the client accepts JSON but not HTML, the
@@ -335,7 +341,7 @@ import { Order } from './shop/models'
 
 export const webhooks = csrfExempt(new Hono())
 webhooks.post('/stripe', async (c) => {
-  const event = await c.req.json()
+  const event = await c.req.json<{ data: { object: { id: string } } }>()
   await Order.objects.filter({ stripeId: event.data.object.id }).update({ paid: true })
   return c.body(null, 204)
 })

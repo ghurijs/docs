@@ -11,7 +11,7 @@ By the end of this part you will have a project, a `blog` app with two views, an
 
 ## Create the project
 
-Make sure you have Node.js 20 or later (see [Installation](/docs/getting-started/installation/)),
+Make sure you have Node.js 22.12 or later (see [Installation](/docs/getting-started/installation/)),
 then run:
 
 ```sh
