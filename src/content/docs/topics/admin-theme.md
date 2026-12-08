@@ -197,5 +197,9 @@ the rest of the page working. With no dashboard set, the index stays the list of
 - Change forms warn before you leave with unsaved changes, and `⌘S` / `Ctrl+S` saves.
 - Below 1024px the sidebar becomes a drawer and tables become row lists.
 
+- The sidebar stays where you left it from page to page: its scroll position is kept, and so is an opened
+  "Show N more" list, until you collapse that app.
+
 Every page also works without JavaScript. Pinned models, open apps and the colour scheme are kept in
-the browser's `localStorage`, per device.
+the browser's `localStorage`, per device. The sidebar's scroll position and opened "Show N more" lists
+are kept in `sessionStorage`, so each browser tab has its own.
