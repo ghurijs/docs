@@ -5,7 +5,7 @@ description: Requirements, creating a project with npm create ghuri, and choosin
 
 ## Requirements
 
-- **Node.js 20 or later** (22 LTS recommended). The `ghuri` CLI and Wrangler run on Node even
+- **Node.js 22.12 or later** (Hono 5, which Ghuri is built on, needs it). The `ghuri` CLI and Wrangler run on Node even
   when your app runs on Workers.
 - **npm**, pnpm, Bun or Yarn. The examples use npm.
 - A **Cloudflare account** when you want to deploy to Workers. You do not need one to develop

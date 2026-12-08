@@ -185,7 +185,7 @@ import type { Context } from 'hono'
 import { Customer, CustomerRefreshToken } from './models'
 
 export async function customerLogin(c: Context) {
-  const { email, password } = await c.req.json()
+  const { email, password } = await c.req.json<{ email: string; password: string }>()
   const customer = await Customer.objects.filter({ email }).first() // this store only
   if (!customer || !customer.isActive || !(await customer.checkPassword(password))) {
     return c.json({ detail: 'No active account found with the given credentials' }, 401)
