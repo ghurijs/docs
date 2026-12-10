@@ -144,7 +144,33 @@ JavaScript. With JavaScript:
   ```
 
   The field gets a toolbar and Write / Preview tabs, and stores plain Markdown. The preview escapes
-  HTML and only allows safe link addresses.
+  HTML and only allows safe link addresses. `⌘Z` / `Ctrl+Z` undoes and `⇧⌘Z` / `Ctrl+Shift+Z` redoes,
+  toolbar edits included.
+
+  **Image uploads.** With [`themeUrls()`](#report-pages) in the URLconf and `@ghuri/storage`
+  installed, the editor's Image button opens a file picker, and an image dropped on the editor or
+  pasted from the clipboard is uploaded too. The file is saved through the storage adapter and
+  `![name](url)` is put in the text.
+
+  ```ts title="src/settings.ts"
+  ADMIN_THEME: {
+    MARKDOWN_UPLOADS: {
+      dir: 'admin-uploads',     // folder in the storage (default)
+      maxSize: 5 * 1024 * 1024, // bytes (default 5 MB)
+      storage: 'default',       // alias in STORAGES (default: the default storage)
+    },
+  }
+  ```
+
+  - PNG, JPEG, GIF and WebP are accepted, decided by the file's content. SVG is refused, because it
+    can carry scripts.
+  - Only staff can upload.
+  - The URL in the text is the storage's own, so images show on a public site only when that storage
+    is publicly readable.
+  - Uploaded files are not tracked: removing an image from the text, or deleting the object, leaves
+    the file in the storage.
+  - `MARKDOWN_UPLOADS: false` turns uploads off. Without `themeUrls()` the button inserts an empty
+    image link.
 
 ## Actions and filters
 
@@ -184,9 +210,119 @@ DASHBOARD: {
 }
 ```
 
-The widget types are `stat`, `chart` (bar or line, drawn by the theme with no chart library),
-`table`, `recent-actions` and `links`. A widget whose function fails shows its own error and leaves
-the rest of the page working. With no dashboard set, the index stays the list of apps and models.
+A widget whose function fails shows its own error and leaves the rest of the page working. With no
+dashboard set, the index stays the list of apps and models.
+
+### Widgets
+
+| `type` | Its function returns | Notes |
+|---|---|---|
+| `stat` | `{ value, trend?, hint?, attention?, href?, sparkline? }` | `sparkline` is a list of recent values, oldest first, drawn as a small line. |
+| `chart` | `{ labels, series: [{ label, values }] }` | `kind` is `bar` (default), `line`, `area` or `donut`. `stacked: true` stacks up to five series of a bar chart. |
+| `progress` | `{ items: [{ label, value, total, text?, tone?, href? }] }` | A bar turns amber from 75% of its total and red from 90%, unless `tone` is set. |
+| `tracker` | `{ items: [{ label, status, href? }], labels?, hint? }` | One square per item; `status` is `ok`, `warn`, `fail` or `none`. |
+| `table` | `{ columns, rows, href? }` | A cell is a value or `{ text, href }`. |
+| `recent-actions` | (nothing) | The log of admin actions; `limit` sets how many. |
+| `links` | (nothing) | Quick links: `links: [{ label, href, icon? }]`. |
+
+Charts are drawn by the theme as inline SVG; no chart library is loaded. A bar or line chart with two
+series draws the second as the comparison. A donut shows the first series' values as shares, one
+slice per label, with the total in the middle; past five slices the smallest fold into "Other".
+
+### Filters
+
+`filters` adds selectors beside the period. Every widget's function receives the chosen values:
+
+```ts title="src/settings.ts"
+DASHBOARD: {
+  filters: [
+    {
+      key: 'store',
+      label: 'Store',
+      choices: async () => (await Store.objects.all()).map((s) => ({ value: String(s.pk), label: s.name })),
+    },
+  ],
+  widgets: [
+    { type: 'stat', title: 'Sales', data: ({ period, filters }) => salesCount(period, filters.store) },
+  ],
+}
+```
+
+`filters.store` is the chosen value, or `null` for "All". `choices` is a list or a function of the
+admin context. `allLabel` renames "All", `allLabel: false` removes it, and `default` is the value used
+until one is chosen. The values live in the query string, so a filtered dashboard can be bookmarked.
+
+## Summary above a change list
+
+A `ModelAdmin` can show a few numbers and a chart above its list. They are computed on the same rows
+as the table: the admin's queryset with the search and the filters applied, across all pages.
+
+```ts title="src/shop/admin.ts"
+import type { ListSummaryWidget } from '@ghuri/admin-theme'
+
+class OrderAdmin extends ModelAdmin<Order> {
+  listCharts: ListSummaryWidget[] = [
+    { type: 'stat', title: 'Orders', data: async ({ queryset }) => ({ value: await queryset.count() }) },
+    {
+      type: 'chart',
+      title: 'Orders per day',
+      async data({ queryset }) {
+        return { labels: [/* days */], series: [{ label: 'Orders', values: [/* counts */] }] }
+      },
+    },
+  ]
+}
+```
+
+- A widget is a `stat` (`{ value, hint? }`) or a `chart` (`bar`, `line` or `area`).
+- Changing a filter or searching updates the numbers, the chart and the rows together.
+- The strip can be hidden with its "Hide" button, which the browser remembers per model. Popups leave
+  it out.
+
+## Report pages
+
+`ADMIN_THEME.PAGES` adds pages of your own, built from the dashboard's widgets and filters. Each one
+gets an entry in the sidebar:
+
+```ts title="src/settings.ts"
+ADMIN_THEME: {
+  PAGES: [
+    {
+      slug: 'revenue',
+      title: 'Revenue',
+      subtitle: 'Sales and renewals, by plan',
+      icon: 'chart-column',
+      permission: 'shop.view_order',
+      filters: [{ key: 'plan', label: 'Plan', choices: [/* … */] }],
+      widgets: [
+        { type: 'stat', title: 'Revenue', data: ({ period, filters }) => revenue(period, filters.plan) },
+        { type: 'table', title: 'Top stores', exportable: true, data: ({ period }) => topStores(period) },
+      ],
+    },
+  ],
+}
+```
+
+The pages need a URL. Include `themeUrls()` **before** the admin, whose own URLs end in a
+catch-all. A page then lives at `/admin/reports/<slug>/`:
+
+```ts title="src/urls.ts"
+import { themeUrls } from '@ghuri/admin-theme'
+
+export const urlpatterns = [
+  path('admin/', include(themeUrls())),
+  path('admin/', admin.site.urls),
+]
+```
+
+- **Access:** only staff reach a page. `permission` narrows it further: a permission name, or a
+  function of the admin context. Without the permission, the page is left out of the sidebar and
+  answers 403.
+- **Sidebar:** pages are listed under "Reports", or under the page's own `section`.
+- **CSV:** a table with `exportable: true` gets an "Export CSV" link that downloads its rows with the
+  current period and filters.
+- **Period:** `period: false` removes the period selector from a page.
+- For a custom `AdminSite`, pass it: `themeUrls(mySite)`.
 
 ## In the browser
 
