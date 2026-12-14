@@ -658,8 +658,17 @@ the steps that finished before it failed.
 | `agent.enqueue()` | `UsageLimitExceeded`; nothing is enqueued |
 | the queued run, when it runs | with `@ghuri/tasks`, the attempt fails (the task ends `FAILED`); with a Cloudflare Queue, the message is acked and logged, not retried |
 
-In your own views, `modelCallError(err)` (or `usageThrottled(err)`) turns `UsageLimitExceeded` into the same
-`Throttled` response.
+Your own views need no `try`/`catch`: a `UsageLimitExceeded` that reaches Ghuri is answered with the chat view's `429`.
+To answer something else, such as a link to upgrade, register a handler in an app's `ready()`:
+
+```ts
+import { UsageLimitExceeded } from '@ghuri/agents'
+import { registerExceptionHandler } from '@ghuri/core'
+
+registerExceptionHandler(UsageLimitExceeded, (err, c) =>
+  c.json({ detail: 'You used your plan’s tokens.', upgrade: '/billing/' }, 402),
+)
+```
 
 **Showing usage.** `getUsage({ user })` returns the current day and month of each subject, for a "you have used
 X of Y tokens" UI; every `AgentRouter` also serves it at `GET /agents/usage/` for the requesting user:
