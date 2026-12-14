@@ -306,6 +306,16 @@ busy[0].numComments   // annotated values are available on instances
 await Post.objects.values('author__username').annotate({ posts: Count('id') })
 ```
 
+A date transform groups by that part of the value (dates are UTC), for example posts per day:
+
+```ts
+await Post.objects
+  .values('createdAt__date')
+  .annotate({ posts: Count('id') })
+  .orderBy('createdAt__date')
+// [{ createdAt__date: '2026-12-01', posts: 4 }, …]
+```
+
 Aggregates take `{ distinct, filter }`. Aggregates over reverse or many-to-many relations in
 `annotate()` compile to correlated subqueries, so combining several of them does not multiply
 rows:
