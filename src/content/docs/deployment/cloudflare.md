@@ -192,6 +192,12 @@ npx ghuri test
 npx ghuri deploy --migrate
 ```
 
+New projects set `"placement": { "mode": "smart" }` in `wrangler.jsonc`: after some traffic Cloudflare runs
+the Worker near the database instead of near each visitor. A request usually makes several queries, and
+each one is a round trip, so this matters more than any other setting for visitors far from the database.
+The `cf-placement` response header shows where a request ran. They also set `minify` (a smaller upload)
+and `upload_source_maps` (readable stack traces). Add the three to an older project's `wrangler.jsonc`.
+
 Run `migrate` before `deploy` so new code never runs against an old schema. When you remove a
 column, do it in two releases: first deploy code that no longer uses it, then migrate.
 

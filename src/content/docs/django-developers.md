@@ -451,6 +451,10 @@ Other differences:
 
 - **Reverse accessors are camelCase**: `user.postSet`, not `user.post_set`. The lookup name is
   `post`.
+- **Token login is throttled**: `obtainAuthToken` follows `DEFAULT_THROTTLE_CLASSES`, where DRF's
+  `ObtainAuthToken` sets `throttle_classes = ()`. Use `asView({ throttleClasses: [] })` for DRF's behaviour.
+- **Users do not print their password hash**: `console.log(user)` shows `password: '<hidden>'`, and
+  `user.toJSON()` leaves it out. `user.password` is unchanged.
 - **`inBulk()` returns a `Map`** and **`delete()` returns `[total, perModel]`**.
 - **Composite primary keys** are arrays (`[1, 'A755H']`) rather than tuples, and the errors
   Django raises as `ValueError` (a `pk` lookup value of the wrong shape, `Max('pk')`) are

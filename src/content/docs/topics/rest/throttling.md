@@ -100,7 +100,28 @@ The address without proxies is core's `getRemoteAddr(c)` (Django's `REMOTE_ADDR`
 also use in your own views, for example for login lockouts or audit logs. To read it from
 somewhere else, override `getRemoteAddr(request)` in a throttle subclass.
 
+## Token and JWT login
+
+`obtainAuthToken` and the JWT views from `@ghuri/auth/rest` use `DEFAULT_THROTTLE_CLASSES` too, with the
+client counted as anonymous (by address), so passwords cannot be guessed without a limit. Give them a
+stricter rate with a scope, or turn it off:
+
+```ts title="src/urls.ts"
+path('api/auth/token/', ObtainAuthTokenView.asView({
+  throttleClasses: [ScopedRateThrottle],
+  throttleScope: 'login',            // DEFAULT_THROTTLE_RATES: { login: '10/min' }
+})),
+path('internal/token/', ObtainAuthTokenView.asView({ throttleClasses: [] })),   // not throttled
+```
+
+DRF turns throttling off for its `ObtainAuthToken`; Ghuri keeps it on. Nothing is throttled when
+`DEFAULT_THROTTLE_CLASSES` is empty, which is the default. Behind your own proxy, set `NUM_PROXIES`
+first, or all clients share one limit.
+
 ## Accuracy on Workers
+
+With `memoryCache()` (a new project's default until you add a `CACHE` KV namespace) every isolate counts
+on its own, so limits are much looser than the rate says.
 
 The KV cache is eventually consistent across Cloudflare locations, and a single counter can be
 updated by many isolates at once. Expect limits to be approximate: a client might get a few more

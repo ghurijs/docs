@@ -94,6 +94,9 @@ export class BearerTokenAuthentication extends TokenAuthentication {
 }
 ```
 
+The token and JWT views follow `REST_FRAMEWORK.DEFAULT_THROTTLE_CLASSES`; see
+[Token and JWT login](/docs/topics/rest/throttling/#token-and-jwt-login) to give them their own rate.
+
 ## JWT
 
 Access and refresh tokens with simplejwt's semantics, signed with `hono/jwt`. By default they use
