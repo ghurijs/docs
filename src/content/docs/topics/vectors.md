@@ -243,6 +243,12 @@ With `@ghuri/tenants` installed, indexes are scoped to the current tenant. The d
 - Background indexing and `update_index --tenant <pk>` run as the right tenant.
 - `ModelIndex` loads hits through the model's manager, so tenant managers apply too.
 
+- **Deleting a tenant deletes its vectors.** When a `TENANTS.MODEL` row is deleted and the deletion commits, every
+  tenant-scoped index is cleared for it, in all its namespaces: as a `vectors.index` task when `@ghuri/tasks` is
+  loaded, else at once. Deletes that send no signals, such as raw SQL, are not seen. For those, or for tenants
+  deleted with `@ghuri/vectors` 0.1.0-alpha.1 or older, run `ghuri clear_index --tenant <pk>` or
+  `await clearTenantVectors(pk)`; both work after the tenant is gone.
+
 For content shared by every tenant, such as docs or terms, use `new VectorIndex('docs',
 { tenant: false })`.
 
@@ -292,7 +298,7 @@ export class SupportAgent extends Agent {
 | Command | Does |
 |---|---|
 | `ghuri update_index [index…] [--tenant pk] [--namespace name] [--batch-size 100] [--force]` | index every row of model indexes; unchanged rows are skipped, deleted rows removed. Plain `VectorIndex`es are skipped, because there are no rows to read |
-| `ghuri clear_index [index…] [--tenant pk] [--namespace name]` | delete every vector of the indexes, plain ones too |
+| `ghuri clear_index [index…] [--tenant pk] [--namespace name]` | delete every vector of the indexes, plain ones too. With `--tenant` (deleted or not), everything of that tenant; shared indexes are skipped |
 | `ghuri rebuild_index [index…] [--tenant pk] [--namespace name] [--batch-size 100]` | clear, then update every row again. Plain `VectorIndex`es are cleared but not refilled |
 | `ghuri createvectortable [--store alias]` | create pgvector tables |
 
