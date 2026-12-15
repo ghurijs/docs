@@ -155,6 +155,7 @@ export class Post extends Model({
 | `qs.aggregate(Avg('views'))` | `await qs.aggregate({ avg: Avg('views') })` (always named) |
 | `select_related('author')` | `selectRelated('author')` |
 | `prefetch_related('tags')` | `prefetchRelated('tags')` |
+| `qs.fetch_mode(models.FETCH_PEERS)` (Django 6.1) | `qs.fetchMode(FETCH_PEERS)` |
 | `for p in qs:` | `for await (const p of qs)` or `for (const p of await qs)` |
 | `with transaction.atomic():` | `await atomic(async () => { ... })` (no rollback on D1, see below) |
 | `transaction.on_commit(fn)` | `onCommit(fn)` |
@@ -456,6 +457,17 @@ Other differences:
 - **Users do not print their password hash**: `console.log(user)` shows `password: '<hidden>'`, and
   `user.toJSON()` leaves it out. `user.password` is unchanged.
 - **`inBulk()` returns a `Map`** and **`delete()` returns `[total, perModel]`**.
+- **List serializers can load the relations they read** (opt-in): with `REST_FRAMEWORK.AUTO_PREFETCH_RELATED: true`,
+  a `ListSerializer` prefetches every relation its child serializer reads (nested serializers,
+  `source: 'author.name'`, many-related fields) before rendering a list of model instances, one query per relation
+  instead of one per item. Off by default, as in DRF, which leaves that to `select_related()` /
+  `prefetch_related()` in the view.
+- **A repeated query is reported in `DEBUG`**: when one request runs the same `SELECT` five times or more, Ghuri
+  logs a warning naming it (`REPEATED_QUERY_WARNING` sets the threshold, `false` turns it off). Django leaves this
+  to django-debug-toolbar.
+- **Fetch modes cover foreign keys and one-to-one relations**: `FETCH_PEERS` and `FETCH_RAISE` act on forward
+  foreign keys and both sides of one-to-one fields, as in Django 6.1. Deferred fields are not loaded on access in
+  Ghuri (reading one returns `undefined`), so fetch modes do not apply to them.
 - **64-bit integers** are JavaScript numbers by default, and a value beyond 2<sup>53</sup> raises `DataError`
   instead of being rounded. Set [`mode: 'bigint'` or `'string'`](/docs/reference/fields/#64-bit-integers) for
   Python's exact behaviour.

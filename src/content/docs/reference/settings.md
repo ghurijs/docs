@@ -77,6 +77,7 @@ follow Django.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `DATABASES` | `Record<string, DatabaseConfig>` | required by the ORM | Database connections by alias. `default` is used unless a query says otherwise (`.using('pg')`, `--database pg`). |
+| `REPEATED_QUERY_WARNING` | `number \| false` | `5` | With `DEBUG`, warn when one request runs the same `SELECT` at least this many times (a related object read in a loop). `false` turns the warning off. |
 
 Database configs are created with:
 
@@ -216,6 +217,7 @@ REST_FRAMEWORK: {
 | `COMPACT_JSON` / `STRICT_JSON` | `true` / `true` | JSON rendering options. |
 | `HTML_SELECT_CUTOFF` / `HTML_SELECT_CUTOFF_TEXT` | `1000` / `'More than {count} items...'` | Browsable API select limits. |
 | `TEST_REQUEST_DEFAULT_FORMAT` | `'multipart'` | Default body format of the REST test client. |
+| `AUTO_PREFETCH_RELATED` | `false` | Ghuri only: when `true`, a list serializer prefetches the relations its child serializer reads before rendering, one query per relation instead of one per item. See [Serializers](/docs/topics/rest/serializers/#related-objects-in-lists). |
 
 Authentication classes (`SessionAuthentication`, `TokenAuthentication`, `JWTAuthentication`,
 `BasicAuthentication`, `RemoteUserAuthentication`) are imported from `@ghuri/auth/rest`. See
