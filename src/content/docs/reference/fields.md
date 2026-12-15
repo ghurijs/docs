@@ -90,10 +90,15 @@ Must be named `pk`; takes the member field names (or attnames) and, optionally,
 | `UUIDField` | `string` | `char(36)` | `uuid` | Use `default: () => crypto.randomUUID()` |
 | `GenericIPAddressField` | `string` | `varchar(39)` | `varchar(39)` | `protocol: 'both' \| 'IPv4' \| 'IPv6'`, `unpackIpv4` |
 
-SQLite and D1 accept the `varchar(n)` declaration but do not enforce the length, so
-`maxLength` is enforced by validation (`fullClean()`, serializers, the admin). Postgres
-enforces it in the database too, which matters when you
-[move data from D1 to Postgres](/docs/deployment/d1-to-postgres/).
+SQLite and D1 accept the `varchar(n)` declaration but do not enforce the length. Ghuri does: saving text with more
+characters than a `varchar(n)` column holds raises `DataError` ("value too long for type character varying(n)") on
+every database, as Postgres does, so tests on SQLite or D1 catch what would fail on Postgres or when you
+[move data from D1 to Postgres](/docs/deployment/d1-to-postgres/). Characters are counted as Postgres counts them
+(an emoji is one). Validation (`fullClean()`, serializers, the admin) reports it before saving, as a form error.
+
+A `UUIDField` value that isn't a UUID (`''`, `'nope'`) raises `ValidationError` ("“nope” is not a valid UUID.") in a
+filter, an exclude or a save, on every database, as in Django; SQLite and D1 would otherwise compare it and find
+nothing, and Postgres would fail the query. Any form of a UUID works (upper case, without dashes).
 
 ### Numbers
 
