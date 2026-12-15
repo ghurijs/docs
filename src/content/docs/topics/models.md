@@ -433,6 +433,9 @@ const rows = await db.select({ day: sql`date(${posts.createdAt})`, n: sql`count(
   .from(posts).groupBy(sql`1`)
 ```
 
+On SQLite and D1, a [64-bit value](/docs/reference/fields/#64-bit-integers) beyond 2<sup>53</sup> reaches Drizzle
+already rounded by the driver, so reading it raises `DataError`. Use the QuerySet, or select it as text.
+
 `Post.table()` uses the dialect of the default database; `getTable(Post, 'postgresql')` and
 `getSchema([Post, Comment], dialect)` (keyed by class name, including auto-created
 many-to-many tables) build tables for a given dialect, and `field.drizzleColumn(dialect)`

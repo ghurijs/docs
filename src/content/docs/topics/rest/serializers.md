@@ -224,6 +224,7 @@ All fields accept `readOnly`, `writeOnly`, `required`, `default`, `allowNull`, `
 | `EmailField`, `URLField`, `UUIDField`, `SlugField`, `IPAddressField` | Validated strings |
 | `RegexField` | `new RegexField(/^[A-Z]{3}$/, opts?)`: the pattern (a `RegExp` or string) is the first argument |
 | `IntegerField`, `FloatField` | `minValue`, `maxValue` |
+| `BigIntegerField` | `minValue`, `maxValue`. A 64-bit integer as a string of digits; used for model fields with [`mode`](/docs/reference/fields/#64-bit-integers) `'bigint'` or `'string'`, and for keys to them |
 | `DecimalField` | `maxDigits`, `decimalPlaces`; values are strings, as in the ORM |
 | `BooleanField`, `NullBooleanField` | Accepts `true`/`false`, `"true"`, `"1"`, `"on"` … |
 | `DateTimeField`, `DateField`, `TimeField` | ISO 8601 in and out |

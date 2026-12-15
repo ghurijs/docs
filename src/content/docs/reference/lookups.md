@@ -221,7 +221,7 @@ await User.objects.annotate({ numPosts: Count('posts') }).filter({ numPosts__gt:
 | Aggregate | SQL | Result type | Empty set |
 |---|---|---|---|
 | `Count(field = '*', { distinct?, filter? })` | `COUNT(col)` | `number` | `0` |
-| `Sum(field, { distinct?, filter? })` | `SUM(col)` | `number` (`string` for `DecimalField`) | `null` |
+| `Sum(field, { distinct?, filter? })` | `SUM(col)` | `number` (`string` for `DecimalField`; by `mode` for 64-bit fields) | `null` |
 | `Avg(field, ...)` | `AVG(col)` | `number` (`string` for `DecimalField`) | `null` |
 | `Min(field, ...)` | `MIN(col)` | field type | `null` |
 | `Max(field, ...)` | `MAX(col)` | field type | `null` |
