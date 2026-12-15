@@ -213,20 +213,29 @@ isn't supported: remove the field and add it again (two migrations).
 | `defaultManagerName` | Manager used by related lookups and internals. Default `objects`. |
 | `swappable` | Name of the setting that can replace this model, like `auth.User`'s `'AUTH_USER_MODEL'`. See [Swappable models](#swappable-models). |
 
-Indexes are `{ fields, name?, unique?, condition? }`, where `condition` is a raw SQL `WHERE`
-clause for a partial index and a leading `-` in `fields` makes that column descending.
-Constraints are `{ type: 'unique', fields, name, condition? }` or
-`{ type: 'check', check: 'price >= 0', name }`:
+Indexes are `{ fields, name?, unique?, condition? }`; a leading `-` in `fields` makes that column descending, and
+`condition` makes a partial index. Constraints are `{ type: 'unique', fields, name, condition? }` (Django's
+`UniqueConstraint`; with a `condition` it is a partial unique index) or `{ type: 'check', check, name }` (Django's
+`CheckConstraint`). Write `condition` and `check` as filters, with `Q()`: Ghuri writes the SQL for each database
+(`true` on Postgres, `1` on SQLite and D1), as Django does:
 
 ```ts
+import { Q } from '@ghuri/orm'
+
 static Meta = {
   indexes: [{ fields: ['-createdAt', 'status'], name: 'post_recent_idx' }],
   constraints: [
     { type: 'unique', fields: ['author', 'slug'], name: 'post_author_slug_uniq' },
-    { type: 'check', check: 'views >= 0', name: 'post_views_gte_0' },
+    // at most one featured post per author
+    { type: 'unique', fields: ['author'], name: 'post_one_featured', condition: Q({ featured: true }) },
+    { type: 'check', check: Q({ views__gte: 0 }), name: 'post_views_gte_0' },
   ],
 }
 ```
+
+A condition can't follow a relation (`author__isActive`), as in Django. A string (`check: '"views" >= 0'`) is
+still accepted and used as raw SQL as it is, so it has to work on every database you use: `"is_default" = 1`, for
+one, only works on SQLite and D1. Migrations write the filters as `Q(...)`, imported from `@ghuri/orm/migrations`.
 
 ## Registering models
 
