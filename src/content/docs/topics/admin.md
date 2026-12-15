@@ -148,6 +148,23 @@ export class PostAdmin extends ModelAdmin<Post> {
 }
 ```
 
+A method column runs once per row, so a query inside it runs once per row too. To count in the
+changelist query instead, annotate the queryset in `getQueryset()` and read the annotation; the
+annotation also makes the column sortable:
+
+```ts
+import { Count, type QuerySet } from '@ghuri/orm'
+
+override getQueryset(c: Context): QuerySet<Post> {
+  return super.getQueryset(c).annotate({ numComments: Count('comments', { distinct: true }) })
+}
+
+@display({ description: 'Comments', ordering: 'numComments' })
+commentCount(post: Post & { numComments: number }) {
+  return post.numComments
+}
+```
+
 Columns that map to a database field are sortable, and so are method columns with
 `display({ ordering })`. Sorting uses Django's `?o=` parameter, with multi-column sort priority.
 Values are escaped; return JSX (or `html` from `hono/html`) to render markup.
