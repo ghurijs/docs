@@ -176,6 +176,30 @@ async create(validatedData: Record<string, any>) {
 }
 ```
 
+### Related objects in lists
+
+A list of posts that nests each post's author and tags reads them one post at a time: two queries per post. As in
+DRF, load them in the view (`Post.objects.selectRelated('author').prefetchRelated('tags')`), or let Ghuri do it:
+
+```ts
+REST_FRAMEWORK: {
+  AUTO_PREFETCH_RELATED: true,
+},
+```
+
+With it on, before a `ListSerializer` renders two or more model instances, it works out every relation its child
+serializer reads (nested serializers, many-related fields, dotted sources such as `source: 'author.username'`) and
+loads each for the whole list with `prefetchRelatedObjects()`: one query per relation, whatever the page size. A
+`PrimaryKeyRelatedField` of a foreign key reads `authorId` and needs none. It is off by default; DRF has no such step.
+
+What the view's queryset already loaded is kept: `selectRelated('author')` saves the author query, and a
+`Prefetch('comments', { queryset })` keeps its filtered comments. `relationLookups(serializer, Model)` returns the
+lookups that would be loaded. Override `getPrefetchLookups(instances)` on a `ListSerializer` subclass to change them,
+for example to turn the loading on for one serializer only.
+
+`SerializerMethodField` methods are not covered: a query inside one still runs once per item. With `DEBUG` on, a
+request that runs the same query five times or more logs a warning that names it.
+
 ### Computed values
 
 `SerializerMethodField` calls `get<FieldName>` on the serializer. The method may be async.

@@ -372,6 +372,16 @@ const [total, perModel] = await Post.objects.filter({ createdAt__lt: cutoff }).d
   customises a prefetch; with `toAttr` the results are stored as an array on that attribute.
 - On D1, every query is a network round trip from the Worker to the database. Batching reads
   with `selectRelated`/`prefetchRelated` matters even more than on a local Postgres.
+- **`fetchMode(FETCH_PEERS)`** (Django 6.1's fetch modes) loads a foreign key or one-to-one object for every
+  instance of a result at once, the first time any of them reads it: `for (const p of await
+  Post.objects.fetchMode(FETCH_PEERS)) (await p.author).name` runs two queries, not one per post. Related objects
+  it loads get the same mode, so `author.profile` behaves the same way. `FETCH_RAISE` turns a read of a relation
+  that is not loaded yet into `FieldFetchBlocked`, to keep queries out of code that must not run any;
+  `FETCH_ONE` is the default. For a mode on every query of a model, return
+  `super.getQueryset().fetchMode(FETCH_PEERS)` from a custom manager.
+- **Repeated queries are reported** while `DEBUG` is on: a request that runs the same `SELECT` five times or more
+  logs a warning with the statement and how to batch it. Set `REPEATED_QUERY_WARNING` to another threshold, or
+  `false` to turn it off.
 - **Count queries** in tests or while debugging: `const [result, queries] = await captureQueries(() => view())`
   returns every statement a block executed, and `onQuery((e) => console.log(e.sql, e.durationMs))`
   subscribes to all of them (it returns an unsubscribe function).
