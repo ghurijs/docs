@@ -83,6 +83,7 @@ For Workers AI, add the binding to `wrangler.jsonc`:
 | `QUEUE_BINDING` | `'AGENTS_QUEUE'` | `'queue'` mode: Queue producer binding used by `enqueue()`. Setting it selects `'queue'` mode |
 | `TRACE_RUNS` | `false` | Save one `Run` row per agent run (see [Run traces](#run-traces)). `{ messages: true }` also stores prompts and answers |
 | `STRICT_TOOL_INPUT` | `false` | Check tool arguments before tools run, for agents that don't set `strictToolInput` (see [Shaping tools](#shaping-tools-for-smaller-models)) |
+| `HISTORY` | none (send everything) | How much stored history runs send, for agents that don't set `history`: `{ maxMessages, maxTokens, summarize, keepToolResults }` (see [Long conversations](#long-conversations)) |
 | `CONVERSATION_MODEL` | `'agents.Conversation'` | The conversation model, `'app_label.ModelName'` (see [Your own conversation model](#your-own-conversation-model)) |
 | `USAGE_LIMITS` | none (off) | Token budgets per UTC day / month: `{ user, tenant, anon }`, each `{ day?, month? }` or a function of the subject, or one function for every scope (see [Usage limits](#usage-limits)) |
 
@@ -711,6 +712,34 @@ existing rows). Read it with `message.parts()` or `message.toModelMessage()`.
 Conversations belong to their user: another user's id fails with `ConversationNotFound` (404 over
 HTTP). `loadMessages()`, `saveMessages()` and `createConversation()` are exported for custom
 flows.
+
+### Long conversations
+
+By default a run sends the whole stored conversation, so every turn costs more than the last, and a long
+thread ends up over the model's context window. Set `history` on the agent, or `AGENTS.HISTORY` for every agent:
+
+```ts
+export class SupportAgent extends Agent {
+  history = { maxMessages: 40, summarize: true, keepToolResults: 3 }
+}
+```
+
+- **`maxMessages`** and **`maxTokens`** cap the stored history a run sends. Tokens are estimated at four characters
+  each. When the history goes over a limit, the oldest turns are cut until it is down to half the limit, so the cut
+  point moves only now and then and a cached prompt prefix keeps working in between. A turn is a user message and
+  everything after it, so a tool call never loses its result; the last turn is always sent whole.
+- **`summarize`** has a model summarize what is cut, and adds the summary to the instructions under
+  "Summary of the earlier part of this conversation". The next cut updates it. `true` uses the agent's model;
+  `{ model: 'anthropic:claude-haiku-4-5', instructions }` picks a cheaper one or other wording. Summary tokens count
+  towards [usage limits](#usage-limits) (not as runs). If the summarizer fails, the run still goes ahead without
+  the oldest turns, and the next run tries again.
+- **`keepToolResults: n`** keeps the full tool results of the last `n` turns only; older results over 200
+  characters become a short note. The model still sees which tools were called with which arguments.
+
+The database keeps every message: the conversation endpoints and `loadMessages()` return all of them. Each cut is
+a `ConversationSummary` row (migration `agents.0008_conversation_summary`); runs load only the messages after the
+latest one. `ctx.summary` holds the summary in `instructions(ctx)` and the hooks. `history = false` sends
+everything even when `AGENTS.HISTORY` is set.
 
 ### Your own conversation model
 
