@@ -456,6 +456,11 @@ Other differences:
 - **Users do not print their password hash**: `console.log(user)` shows `password: '<hidden>'`, and
   `user.toJSON()` leaves it out. `user.password` is unchanged.
 - **`inBulk()` returns a `Map`** and **`delete()` returns `[total, perModel]`**.
+- **64-bit integers** are JavaScript numbers by default, and a value beyond 2<sup>53</sup> raises `DataError`
+  instead of being rounded. Set [`mode: 'bigint'` or `'string'`](/docs/reference/fields/#64-bit-integers) for
+  Python's exact behaviour.
+- **Decimals with more than 15 significant digits** raise `DataError` when saved on SQLite and D1, where Django
+  stores a rounded value.
 - **Composite primary keys** are arrays (`[1, 'A755H']`) rather than tuples, and the errors
   Django raises as `ValueError` (a `pk` lookup value of the wrong shape, `Max('pk')`) are
   `TypeError`s. A `CompositePrimaryKey` not named `pk` fails when the model is defined
