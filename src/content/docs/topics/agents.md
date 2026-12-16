@@ -83,6 +83,8 @@ For Workers AI, add the binding to `wrangler.jsonc`:
 | `QUEUE_BINDING` | `'AGENTS_QUEUE'` | `'queue'` mode: Queue producer binding used by `enqueue()`. Setting it selects `'queue'` mode |
 | `TRACE_RUNS` | `false` | Save one `Run` row per agent run (see [Run traces](#run-traces)). `{ messages: true }` also stores prompts and answers |
 | `STRICT_TOOL_INPUT` | `false` | Check tool arguments before tools run, for agents that don't set `strictToolInput` (see [Shaping tools](#shaping-tools-for-smaller-models)) |
+| `STREAM_KEEPALIVE` | `15000` | SSE keep-alive comment after this many ms without output; `false` turns it off (see [Reliable chat](#reliable-chat)) |
+| `RESUMABLE_STREAMS` | `false` | Record streamed answers so clients can resume them, for agents that don't set `resumableStreams` |
 | `HISTORY` | none (send everything) | How much stored history runs send, for agents that don't set `history`: `{ maxMessages, maxTokens, summarize, keepToolResults }` (see [Long conversations](#long-conversations)) |
 | `CONVERSATION_MODEL` | `'agents.Conversation'` | The conversation model, `'app_label.ModelName'` (see [Your own conversation model](#your-own-conversation-model)) |
 | `USAGE_LIMITS` | none (off) | Token budgets per UTC day / month: `{ user, tenant, anon }`, each `{ day?, month? }` or a function of the subject, or one function for every scope (see [Usage limits](#usage-limits)) |
@@ -463,6 +465,7 @@ Endpoints for each registered agent:
 | `GET /agents/editor/conversations/` | The user's conversations, `{ count, results }` (`?limit=&offset=`) |
 | `GET /agents/editor/conversations/<id>/` | One conversation with its messages (owner only). `?after=<message id>` returns only the messages saved since: a client that lost its stream catches up |
 | `DELETE /agents/editor/conversations/<id>/` | Delete it (owner only) |
+| `GET /agents/editor/chat/<id>/stream` | Resume the stream of the conversation's running answer (agents with `resumableStreams`); 204 when nothing is running. What `useChat({ resume: true })` requests |
 
 Requests are authenticated with `AGENTS.AUTHENTICATION_CLASSES` (default: your
 `REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`), so the same session cookie, token or JWT that
@@ -488,6 +491,39 @@ results as they happen. Its `start` chunk carries `messageMetadata: { conversati
 in the `x-conversation-id` header), and the stream closes only after the conversation was saved.
 On the client, the AI SDK's `useChat` hook (React, Vue, Svelte) consumes it with a
 `DefaultChatTransport` pointed at `/agents/editor/chat?stream=1`.
+
+### Reliable chat
+
+**One answer at a time per conversation.** A run takes its conversation's turn before it reads the history, and
+keeps it until its answer is saved. A message sent to the same conversation meanwhile (a double click, a second tab)
+is refused with **409** `conversation_busy` and a `Retry-After` header (`ConversationBusy` from code), instead of
+both answers writing into one history, which would leave the model a tool call without its result. Disable the
+send button while an answer streams, or retry after `Retry-After`. Background runs (`enqueue()`) wait up to a
+minute for the turn instead; from code, `run(…, { waitForTurn: 10_000 })` does the same. A run that died gives the
+turn up when its lease runs out (a minute; a running turn renews it). `concurrentTurns = true` on an agent turns
+this off. Turns are `ConversationTurn` rows (migration `agents.0009_turns_and_streams`).
+
+**Keep-alive.** While the model thinks or a tool runs, the stream sends an SSE comment (`: keep-alive`) after 15
+seconds of silence, so proxies that cut idle connections (Cloudflare closes them after 100 seconds) keep it open.
+SSE clients, `useChat` included, ignore comments. `AGENTS.STREAM_KEEPALIVE` sets the interval in ms (`false` turns
+it off).
+
+**Resumable streams** (opt-in). A run goes on when its client disconnects: the answer is still saved. With
+`resumableStreams = true` on the agent (or `AGENTS.RESUMABLE_STREAMS: true`), the stream is also recorded as it
+goes (`StreamChunk` rows, written about four times a second), and a client that lost it, say a phone that switched
+networks or a reloaded page, gets it back from the start and follows it live:
+
+```ts
+const { messages } = useChat({
+  id: conversationId, // the chat id is the conversation id
+  resume: true, // on mount: GET /agents/editor/chat/<id>/stream
+  transport: new DefaultChatTransport({ api: '/agents/editor/chat' }),
+})
+```
+
+When nothing is running the endpoint answers 204: read the saved messages instead
+(`GET conversations/<id>/`). A conversation's recorded chunks are deleted when its next turn starts. Recording costs
+database writes while answers stream, which is why it is off by default.
 
 ## Running agents from code
 
