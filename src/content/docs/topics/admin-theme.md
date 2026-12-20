@@ -120,6 +120,19 @@ tabs = [
 A tab containing a field error gets a red dot and the form opens on it, an inline's tab shows its
 row count, and all tabs submit together. Without JavaScript every panel is shown.
 
+### A column beside the form
+
+`changeformSidebar` names fieldsets to show in a column beside the form, whichever tab is open:
+
+```ts title="src/shop/admin.ts"
+class OrderAdmin extends ModelAdmin<Order> {
+  changeformSidebar = ['Status', 'Dates']
+}
+```
+
+The column appears from 1280px wide and stays in view while you scroll. On narrower screens those
+fieldsets follow the form.
+
 ## Form fields
 
 Every field keeps the admin's real form control, so forms post, validate and work without
@@ -251,6 +264,62 @@ DASHBOARD: {
 `filters.store` is the chosen value, or `null` for "All". `choices` is a list or a function of the
 admin context. `allLabel` renames "All", `allLabel: false` removes it, and `default` is the value used
 until one is chosen. The values live in the query string, so a filtered dashboard can be bookmarked.
+
+## List tabs
+
+`listTabs` puts tabs above a change list, one per choice of a field, each with its count:
+All 38 · Pending 9 · Paid 21.
+
+```ts title="src/shop/admin.ts"
+class OrderAdmin extends ModelAdmin<Order> {
+  listTabs = 'status'
+}
+```
+
+To pick and order the tabs, or to relabel them, pass an object:
+
+```ts
+listTabs = {
+  field: 'status',
+  choices: ['pending', ['paid', 'Paid up']], // a value, or [value, label]
+  all: 'Every order',                        // label of the first tab (default "All")
+}
+```
+
+- A tab's count is what that tab would show: the search and every other active filter apply.
+- A tab uses the same lookup as the field's list filter (`status__exact`), so the field does not need
+  to be in `listFilter` as well.
+- Each tab's count is a query of its own, so keep an index on the field of a large table.
+- The field must exist and have `choices`, or the change list raises `ImproperlyConfigured`.
+- Popups leave the tabs out.
+
+## Quick view
+
+`quickView` shows a row's details in a drawer beside the list, or in a sheet from the bottom on
+phones:
+
+```ts title="src/shop/admin.ts"
+class OrderAdmin extends ModelAdmin<Order> {
+  quickView = ['statusBadge', 'total', 'customer', 'notes']
+}
+```
+
+| Value | Shows |
+|---|---|
+| A list of names | Those fields: model fields or `listDisplay` callables. |
+| `{ fieldsets: ['Shipping'] }` | Those fieldsets of the change form, by name or index. |
+| `true` | Every fieldset of the change form. |
+
+It needs [`themeUrls()`](#report-pages) in the URLconf, before the admin. Without it, rows have no
+quick view.
+
+- Click a row, or its eye button, to open it. `↑` and `↓` move between the rows on the page, and
+  `Esc` closes it.
+- Values are read-only, and empty ones are left out.
+- The admin's [`actionsDetail`](/docs/topics/admin/#actions-on-one-object) appear at the top, with an
+  "Open full page" link. Both keep the list's search, filters, tab and page.
+- It needs the same view or change permission as the object's own page.
+- For a custom `AdminSite`, mount `themeUrls(mySite)`, so its rows open its own quick view.
 
 ## Summary above a change list
 
